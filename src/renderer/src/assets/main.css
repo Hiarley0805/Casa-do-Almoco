@@ -1,6 +1,16 @@
+@import url('https://googleapis.com');
+
 @import "tailwindcss";
 @import "./base.css";
 
+@theme {
+  --font-fraunces: "Fraunces", serif;
+}
+
+.font-logo {
+  font-family: var(--font-fraunces);
+  font-variation-settings: "opsz" 144, "ss01" 1, "WONK" 1;
+}
 
 body {
   display: flex;
