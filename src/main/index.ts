@@ -2,6 +2,8 @@ import { app, shell, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import { initDatabase } from './database'
+import { ControladorDeItem } from '../controllers/ControladorDeItem'
 
 function createWindow(): void {
   // Create the browser window.
@@ -47,6 +49,30 @@ app.whenReady().then(() => {
   // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
+  })
+
+  // Inicializa o banco de dados SQLite e cria a tabela itens
+  initDatabase()
+
+  // IPC Handlers para gerenciamento de itens
+  ipcMain.handle('itens:listar', () => {
+    return ControladorDeItem.listarItens()
+  })
+
+  ipcMain.handle('itens:criar', (_, dados) => {
+    return ControladorDeItem.criarItem(dados)
+  })
+
+  ipcMain.handle('itens:atualizar-qtd', (_, { id, novaQtd }) => {
+    return ControladorDeItem.atualizarQuantidade(id, novaQtd)
+  })
+
+  ipcMain.handle('itens:remover', (_, id) => {
+    return ControladorDeItem.removerItem(id)
+  })
+
+  ipcMain.handle('itens:buscar-id', (_, id) => {
+    return ControladorDeItem.buscarPorId(id)
   })
 
   // IPC test
