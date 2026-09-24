@@ -1,7 +1,21 @@
-import { Item } from '../models/Item.js'
+import { Item, Item as ItemFactory } from '../models/Item.js'
 
-export function createControladorDeItem() {
-    let proximoId = 1 
+export interface ControladorDeItem {
+    itensList: Item[]
+
+    gerarId(): number
+    listarItens(): Item[]
+    createItem(nome: string, tipo: string, qtd?: number): Item
+    guardarItem(item: Item): Item
+    buscarPorId(id: number): Item | null
+    removerItem(id: number): boolean
+    jaExiste(item: Item): boolean
+    getItem(item: Item): Item | null
+    compareItem(item1: Item, item2: Item): boolean
+}
+
+export function createControladorDeItem(): ControladorDeItem {
+    let proximoId = 1
 
     return {
         itensList: [],
@@ -14,11 +28,11 @@ export function createControladorDeItem() {
             return this.itensList
         },
 
-        createItem(nome, tipo, qtd = 0) {
-            return Item(nome, tipo, this.gerarId(), qtd)
+        createItem(nome: string, tipo: string, qtd: number = 0) {
+            return ItemFactory(nome, tipo, this.gerarId(), qtd)
         },
 
-        guardarItem(item) {
+        guardarItem(item: Item) {
             if (this.jaExiste(item) == true) {
                 throw new Error(`Já existe um item "${item.nome}" do tipo "${item.tipo}"`)
             }
@@ -26,7 +40,7 @@ export function createControladorDeItem() {
             return item
         },
 
-        buscarPorId(id) {
+        buscarPorId(id: number) {
             for (let i = 0; i < this.itensList.length; i++) {
                 if (this.itensList[i].id === id) {
                     return this.itensList[i]
@@ -35,7 +49,7 @@ export function createControladorDeItem() {
             return null
         },
 
-        removerItem(id) {
+        removerItem(id: number) {
             for (let i = 0; i < this.itensList.length; i++) {
                 if (this.itensList[i].id === id) {
                     this.itensList.splice(i, 1)
@@ -45,7 +59,7 @@ export function createControladorDeItem() {
             return false
         },
 
-        jaExiste(item) {
+        jaExiste(item: Item) {
             for (let i = 0; i < this.itensList.length; i++) {
                 if (this.compareItem(item, this.itensList[i]) == true) {
                     return true
@@ -54,7 +68,7 @@ export function createControladorDeItem() {
             return false
         },
 
-        getItem(item) {
+        getItem(item: Item) {
             for (let i = 0; i < this.itensList.length; i++) {
                 if (this.compareItem(item, this.itensList[i]) == true) {
                     return this.itensList[i]
@@ -63,7 +77,7 @@ export function createControladorDeItem() {
             return null
         },
 
-        compareItem(item1, item2) {
+        compareItem(item1: Item, item2: Item) {
             if (item1.nome == item2.nome && item1.tipo == item2.tipo) {
                 return true
             }

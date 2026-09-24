@@ -1,5 +1,19 @@
+export interface Item {
+    nome: string
+    tipo: string
+    id: number
+    qtd: number
 
-export function Item(nome, tipo, id, qtd = 0) {
+    getNome(): string
+    getTipo(): string
+    getId(): number
+    getQtd(): number
+    adicionarQtd(quantidade: number): number
+    removerQtd(quantidade: number): number
+    toString(): string
+}
+
+export function Item(nome: string, tipo: string, id: number, qtd: number = 0): Item {
     return {
         nome,
         tipo,
@@ -18,11 +32,11 @@ export function Item(nome, tipo, id, qtd = 0) {
         getQtd() {
             return this.qtd
         },
-        adicionarQtd(quantidade) {
+        adicionarQtd(quantidade: number) {
             this.qtd += quantidade
             return this.qtd
         },
-        removerQtd(quantidade) {
+        removerQtd(quantidade: number) {
             if (quantidade > this.qtd) {
                 throw new Error('Quantidade insuficiente em estoque')
             }
