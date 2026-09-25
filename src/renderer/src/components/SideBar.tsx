@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom'
 
 export default function Sidebar() {
   // O useLocation serve para sabermos em qual página o usuário está no momento

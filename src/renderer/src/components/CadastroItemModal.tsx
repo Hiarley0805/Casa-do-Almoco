@@ -158,16 +158,6 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }) {
             />
           </div>
 
-          {/* Botão Secundário: Variante */}
-          <div className="pt-1">
-            <button
-              type="button"
-              className="px-3 py-1.5 border border-gray-200 hover:border-gray-300 text-[11px] font-semibold text-gray-600 rounded-lg bg-white transition-colors cursor-pointer"
-            >
-              Adicionar variante
-            </button>
-          </div>
-
           {/* Alerta de Erro */}
           {erro && (
             <div className="mt-4 flex items-center justify-between bg-red-50 border border-red-200 rounded-lg p-3 text-red-600 text-[10px] font-bold uppercase tracking-wider animate-shake">
