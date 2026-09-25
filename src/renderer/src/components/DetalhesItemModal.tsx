@@ -1,8 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
+import type { ItemData } from '../../../preload/index.d';
 
-export default function DetalhesItemModal({ item, onClose, onUpdateQuantidade }) {
+interface DetalhesItemModalProps {
+  item: ItemData | null;
+  onClose: () => void;
+  onUpdateQuantidade: (id: number, novaQuantidade: number) => void | Promise<void>;
+}
+
+export default function DetalhesItemModal({ item, onClose, onUpdateQuantidade }: DetalhesItemModalProps) {
   // Estados para gerenciar o tipo de ação ('ENTRADA' ou 'SAÍDA'), valor do input e mensagens de erro
-  const [tipoMovimentacao, setTipoMovimentacao] = useState('ENTRADA'); 
+  const [tipoMovimentacao, setTipoMovimentacao] = useState<'ENTRADA' | 'SAÍDA'>('ENTRADA'); 
   const [qtdMovimentar, setQtdMovimentar] = useState('');
   const [erro, setErro] = useState('');
 
@@ -16,13 +23,13 @@ export default function DetalhesItemModal({ item, onClose, onUpdateQuantidade })
   if (!item) return null;
 
   // FUNÇÃO AUXILIAR: Define dinamicamente o sufixo de medida baseado na categoria
-  const obterUnidadeDeMedida = (categoriaItem) => {
+  const obterUnidadeDeMedida = (categoriaItem: string) => {
     if (categoriaItem === 'Carnes' || categoriaItem === 'Vegetais') return 'kg';
     if (categoriaItem === 'Bebidas') return 'unid.';
     return 'sacos'; // Alimentos Não Perecíveis / Padrão
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     setErro('');
 

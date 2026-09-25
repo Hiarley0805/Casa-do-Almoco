@@ -1,6 +1,20 @@
-import React, { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 
-export default function CadastroItemModal({ isOpen, onClose, onSave }) {
+interface NovoItemPayload {
+  nome: string;
+  preco: number;
+  categoria: string;
+  qtdAtual: number;
+  qtdMinima: number;
+}
+
+interface CadastroItemModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSave: (dados: NovoItemPayload) => Promise<boolean> | boolean;
+}
+
+export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroItemModalProps) {
   // Estados para capturar os dados informados nos campos do formulário
   const [nome, setNome] = useState('');
   const [preco, setPreco] = useState('');
@@ -13,7 +27,7 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }) {
   if (!isOpen) return null;
 
   // Função responsável pelas validações de negócio da US1 antes de submeter
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErro('');
 
@@ -32,7 +46,7 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }) {
     }
 
     // Estrutura o objeto que representa o novo item
-    const dadosNovoItem = {
+    const dadosNovoItem: NovoItemPayload = {
       nome: nome.trim() || 'Item sem nome',
       preco: parseFloat(preco) || 0,
       categoria: categoria,
@@ -41,7 +55,7 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }) {
     };
 
     // Dispara a função enviada pelo componente pai para validar duplicados e salvar
-    const sucesso = onSave(dadosNovoItem);
+    const sucesso = await onSave(dadosNovoItem);
 
     // Se houver algum erro de duplicidade retornado do pai, o modal exibe o alerta
     if (!sucesso) {

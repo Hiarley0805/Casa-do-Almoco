@@ -1,4 +1,3 @@
-import React from 'react';
 import { createHashRouter, RouterProvider } from 'react-router-dom';
 
 // Importação das estruturas e telas

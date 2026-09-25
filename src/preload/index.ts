@@ -1,8 +1,15 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
 // Custom APIs for renderer
-const api = {}
+const api = {
+  listarItens: () => ipcRenderer.invoke('itens:listar'),
+  criarItem: (dados: unknown) => ipcRenderer.invoke('itens:criar', dados),
+  atualizarQuantidade: (id: number, novaQtd: number) =>
+    ipcRenderer.invoke('itens:atualizar-qtd', { id, novaQtd }),
+  removerItem: (id: number) => ipcRenderer.invoke('itens:remover', id),
+  buscarItemPorId: (id: number) => ipcRenderer.invoke('itens:buscar-id', id)
+}
 
 // Use `contextBridge` APIs to expose Electron APIs to
 // renderer only if context isolation is enabled, otherwise

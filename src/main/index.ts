@@ -4,6 +4,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { initDatabase } from './database'
 import { ControladorDeItem } from '../controllers/ControladorDeItem'
+import { startServer, stopServer } from '../server/server'
 
 function createWindow(): void {
   // Create the browser window.
@@ -40,7 +41,7 @@ function createWindow(): void {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
 
@@ -53,6 +54,13 @@ app.whenReady().then(() => {
 
   // Inicializa o banco de dados SQLite e cria a tabela itens
   initDatabase()
+
+  // Inicia o servidor HTTP Express com Swagger UI na porta 3000
+  try {
+    await startServer(3000)
+  } catch (err) {
+    console.error('[API Server] Falha ao iniciar servidor HTTP:', err)
+  }
 
   // IPC Handlers para gerenciamento de itens
   ipcMain.handle('itens:listar', () => {
@@ -85,6 +93,11 @@ app.whenReady().then(() => {
     // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+// Finaliza o servidor HTTP quando a aplicação for encerrada
+app.on('will-quit', () => {
+  stopServer()
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common

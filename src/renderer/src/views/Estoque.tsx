@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import type { ItemData } from '../../../preload/index.d';
 import CadastroItemModal from '../components/CadastroItemModal';
 import DetalhesItemModal from '../components/DetalhesItemModal';
 
@@ -7,17 +8,26 @@ export default function Estoque() {
   const [pesquisa, setPesquisa] = useState('');
   const [categoriaFiltro, setCategoriaFiltro] = useState('Todas as Categorias');
   
-  // Array inicial ajustado com os nomes exatos das categorias do seu select
-  const [itens, setItens] = useState([
-    { id: 1, nome: 'Arroz Agulhinha Tipo 1 (Saco 5kg)', preco: 82.00, categoria: 'Alimentos Não Perecíveis', qtdAtual: 12, qtdMinima: 15 },
-    { id: 2, nome: 'Filé de Salmão Fresco (Gros/Kg)', preco: 69.50, categoria: 'Carnes', qtdAtual: 42.6, qtdMinima: 10 },
-    { id: 3, nome: 'Feijão Carioca (Saco 1kg)', preco: 9.50, categoria: 'Alimentos Não Perecíveis', qtdAtual: 8, qtdMinima: 20 },
-    { id: 4, nome: 'Coca-Cola Lata 350ml', preco: 5.00, categoria: 'Bebidas', qtdAtual: 24, qtdMinima: 12 },
-    { id: 5, nome: 'Alface Crespa Hidropônica', preco: 3.50, categoria: 'Vegetais', qtdAtual: 15, qtdMinima: 10 },
-  ]);
-
+  // Itens vindos do banco SQLite via IPC
+  const [itens, setItens] = useState<ItemData[]>([]);
   const [isCadastroAberto, setIsCadastroAberto] = useState(false);
-  const [itemSelecionado, setItemSelecionado] = useState(null);
+  const [itemSelecionado, setItemSelecionado] = useState<ItemData | null>(null);
+
+  // Carrega itens do banco de dados SQLite
+  const carregarItens = useCallback(async () => {
+    try {
+      if (window.api?.listarItens) {
+        const dados = await window.api.listarItens();
+        setItens(dados);
+      }
+    } catch (err) {
+      console.error('Erro ao carregar itens do banco SQLite:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    carregarItens();
+  }, [carregarItens]);
 
   // --- LOGIC DE PAGINAÇÃO: ESTADOS ---
   const [paginaAtual, setPaginaAtual] = useState(1);
@@ -56,31 +66,57 @@ export default function Estoque() {
   const primeiroItemExibido = totalItens === 0 ? 0 : indicePrimeiroItem + 1;
   const ultimoItemExibido = Math.min(indiceUltimoItem, totalItens);
 
-  // --- LOGIC DE CADASTRO COM VALIDAÇÃO ---
-  const handleCadastrarNovoItem = (dadosNovoItem) => {
-    const nomeDuplicado = itens.some(
-      (item) => item.nome.toLowerCase().trim() === dadosNovoItem.nome.toLowerCase().trim()
-    );
-
-    if (nomeDuplicado) return false;
-
-    const itemFinalizado = { id: Date.now(), ...dadosNovoItem };
-    setItens([itemFinalizado, ...itens]);
-    return true;
+  // --- LOGIC DE CADASTRO COM PERSISTÊNCIA NO BANCO ---
+  const handleCadastrarNovoItem = async (dadosNovoItem: {
+    nome: string;
+    preco: number;
+    categoria: string;
+    qtdAtual: number;
+    qtdMinima: number;
+  }): Promise<boolean> => {
+    try {
+      if (window.api?.criarItem) {
+        await window.api.criarItem(dadosNovoItem);
+        await carregarItens();
+        return true;
+      } else {
+        // Fallback local caso executado fora do Electron
+        const nomeDuplicado = itens.some(
+          (item) => item.nome.toLowerCase().trim() === dadosNovoItem.nome.toLowerCase().trim()
+        );
+        if (nomeDuplicado) return false;
+        const itemFinalizado: ItemData = { id: Date.now(), ...dadosNovoItem };
+        setItens([itemFinalizado, ...itens]);
+        return true;
+      }
+    } catch (erro) {
+      console.error('Erro ao cadastrar novo item:', erro);
+      return false;
+    }
   };
 
-  // --- LOGIC DE ATUALIZAÇÃO DE QUANTIDADE ---
-  const handleAtualizarQuantidadeItem = (idItem, novaQuantidade) => {
-    const listaAtualizada = itens.map((item) => {
-      if (item.id === idItem) {
-        const itemAtualizado = { ...item, qtdAtual: novaQuantidade };
-        setItemSelecionado(itemAtualizado);
-        return itemAtualizado;
+  // --- LOGIC DE ATUALIZAÇÃO DE QUANTIDADE NO BANCO ---
+  const handleAtualizarQuantidadeItem = async (idItem: number, novaQuantidade: number) => {
+    try {
+      if (window.api?.atualizarQuantidade) {
+        const itemAtualizado = await window.api.atualizarQuantidade(idItem, novaQuantidade);
+        setItens((prev) => prev.map((item) => (item.id === idItem ? itemAtualizado : item)));
+        setItemSelecionado(null);
+      } else {
+        const listaAtualizada = itens.map((item) => {
+          if (item.id === idItem) {
+            const itemAtualizado = { ...item, qtdAtual: novaQuantidade };
+            setItemSelecionado(itemAtualizado);
+            return itemAtualizado;
+          }
+          return item;
+        });
+        setItens(listaAtualizada);
+        setItemSelecionado(null);
       }
-      return item;
-    });
-    setItens(listaAtualizada);
-    setItemSelecionado(null);
+    } catch (erro) {
+      console.error('Erro ao atualizar quantidade:', erro);
+    }
   };
 
 

@@ -5,7 +5,10 @@
     "src/main/**/*",
     "src/preload/**/*",
     "src/models/**/*",
-    "src/controllers/**/*"
+    "src/controllers/**/*",
+    "src/routes/**/*",
+    "src/server/**/*",
+    "src/docs/**/*"
   ],
   "compilerOptions": {
     "composite": true,

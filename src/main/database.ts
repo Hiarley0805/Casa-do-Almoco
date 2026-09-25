@@ -10,7 +10,19 @@ export function getDatabase(): Database.Database {
     return dbInstance
   }
 
-  const userDataPath = app.getPath('userData')
+  let userDataPath: string
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const electronApp = app as any
+    if (electronApp && typeof electronApp.getPath === 'function') {
+      userDataPath = electronApp.getPath('userData')
+    } else {
+      userDataPath = join(process.cwd(), 'database')
+    }
+  } catch {
+    userDataPath = join(process.cwd(), 'database')
+  }
+
   if (!existsSync(userDataPath)) {
     mkdirSync(userDataPath, { recursive: true })
   }
@@ -48,7 +60,7 @@ export function initDatabase(): Database.Database {
     END;
   `)
 
-  
+  /*
   const countRow = db.prepare('SELECT COUNT(*) as count FROM itens').get() as { count: number }
   if (countRow.count === 0) {
     const seed = db.prepare(`
@@ -67,6 +79,7 @@ export function initDatabase(): Database.Database {
     seedTransaction()
     console.log('[Database] Itens iniciais inseridos com sucesso!')
   }
+  */
 
   return db
 }
