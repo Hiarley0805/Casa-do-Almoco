@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { getDatabase } from '../main/database'
 import { ItemModel, NovoItemDTO, Item } from '../models/Item'
 

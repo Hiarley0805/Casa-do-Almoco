@@ -1,83 +1,76 @@
-import { useState, useEffect, type FormEvent } from 'react';
-import type { ItemData } from '../../../preload/index.d';
-
-interface DetalhesItemModalProps {
-  item: ItemData | null;
-  onClose: () => void;
-  onUpdateQuantidade: (id: number, novaQuantidade: number) => void | Promise<void>;
-}
+import React, { useState, useEffect } from 'react';
 
 export default function DetalhesItemModal({ item, onClose, onUpdateQuantidade }: DetalhesItemModalProps) {
   // Estados para gerenciar o tipo de ação ('ENTRADA' ou 'SAÍDA'), valor do input e mensagens de erro
-  const [tipoMovimentacao, setTipoMovimentacao] = useState<'ENTRADA' | 'SAÍDA'>('ENTRADA'); 
+  const [tipoMovimentacao, setTipoMovimentacao] = useState('ENTRADA'); 
   const [qtdMovimentar, setQtdMovimentar] = useState('');
   const [erro, setErro] = useState('');
 
   // Limpa os campos de erro e quantidade sempre que o item focado mudar
   useEffect(() => {
-    setQtdMovimentar('');
-    setErro('');
-  }, [item]);
+    setQtdMovimentar('')
+    setErro('')
+  }, [item])
 
   // Se nenhum item foi clicado na tabela, o modal não renderiza nada
-  if (!item) return null;
+  if (!item) return null
 
   // FUNÇÃO AUXILIAR: Define dinamicamente o sufixo de medida baseado na categoria
-  const obterUnidadeDeMedida = (categoriaItem: string) => {
+  const obterUnidadeDeMedida = (categoriaItem) => {
     if (categoriaItem === 'Carnes' || categoriaItem === 'Vegetais') return 'kg';
     if (categoriaItem === 'Bebidas') return 'unid.';
     return 'sacos'; // Alimentos Não Perecíveis / Padrão
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = (e) => {
     e.preventDefault();
     setErro('');
 
-    const valorMovimentar = parseFloat(qtdMovimentar);
+    const valorMovimentar = parseFloat(qtdMovimentar)
 
     // Critério 4: Validação de valor igual a zero, negativo ou vazio
     if (!qtdMovimentar || valorMovimentar <= 0 || isNaN(valorMovimentar)) {
-      setErro('REJEITADO: POR FAVOR, SOLICITE UM VALOR VÁLIDO E MAIOR QUE ZERO');
-      return;
+      setErro('REJEITADO: POR FAVOR, SOLICITE UM VALOR VÁLIDO E MAIOR QUE ZERO')
+      return
     }
 
     // Critério 3: Validação de saída maior que a quantidade disponível no momento
     if (tipoMovimentacao === 'SAÍDA' && valorMovimentar > item.qtdAtual) {
-      setErro('BLOQUEADO: NÃO HÁ QUANTIDADE SUFICIENTE NO ESTOQUE PARA ESTA SAÍDA');
-      return;
+      setErro('BLOQUEADO: NÃO HÁ QUANTIDADE SUFICIENTE NO ESTOQUE PARA ESTA SAÍDA')
+      return
     }
 
     // Calcula a nova quantidade com base na operação escolhida
-    let novaQuantidade = item.qtdAtual;
+    let novaQuantidade = item.qtdAtual
     if (tipoMovimentacao === 'ENTRADA') {
-      novaQuantidade += valorMovimentar;
+      novaQuantidade += valorMovimentar
     } else {
-      novaQuantidade -= valorMovimentar;
+      novaQuantidade -= valorMovimentar
     }
 
     // Dispara a função atualizadora no componente pai (Estoque.jsx)
-    onUpdateQuantidade(item.id, novaQuantidade);
+    onUpdateQuantidade(item.id, novaQuantidade)
 
     // Limpa o input de quantidade para permitir novas movimentações seguidas
-    setQtdMovimentar('');
-  };
+    setQtdMovimentar('')
+  }
 
   return (
     // Fundo escurecido e desfocado com bloqueio de seleção de texto nativo de desktop
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs select-none">
-      
       {/* Caixa Central do Modal */}
-      <div className="bg-white w-[420px] rounded-xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh] animate-fadeIn">
-        
+      <div className="bg-white w-105 rounded-xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh] animate-fadeIn">
         {/* Cabeçalho do Modal */}
         <div className="p-5 flex items-center justify-between border-b border-gray-100">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-gray-400">Detalhes do Item</span>
-            <span className="bg-green-100 text-green-700 text-[10px] font-bold px-2 py-0.5 rounded-full">Ativo</span>
+            <span className="bg-green-100 text-green-700 text-[10px] font-bold px-2 py-0.5 rounded-full">
+              Ativo
+            </span>
           </div>
-          <button 
+          <button
             type="button"
-            onClick={onClose} 
+            onClick={onClose}
             className="w-5 h-5 flex items-center justify-center rounded-full border border-gray-300 text-gray-400 hover:text-gray-600 text-xs font-semibold cursor-pointer"
           >
             ✕
@@ -86,7 +79,6 @@ export default function DetalhesItemModal({ item, onClose, onUpdateQuantidade }:
 
         {/* Corpo de Informações Fiel ao Layout */}
         <form onSubmit={handleSubmit} className="p-5 flex-1 overflow-y-auto space-y-4">
-          
           {/* Categoria e Nome do Produto */}
           <div>
             <span className="text-[10px] font-bold text-green-600 bg-green-50 px-2 py-0.5 rounded uppercase tracking-wider">
@@ -94,18 +86,20 @@ export default function DetalhesItemModal({ item, onClose, onUpdateQuantidade }:
             </span>
             <h2 className="text-lg font-bold text-gray-800 mt-1">{item.nome}</h2>
           </div>
-
           {/* Grid de Valores Atuais (Preço e Quantidade Real) */}
           <div className="grid grid-cols-2 gap-4">
             <div className="bg-gray-50/50 p-3 rounded-lg border border-gray-100">
-              <span className="block text-[10px] font-bold text-gray-400 uppercase">Preço p/ Unidade</span>
+              <span className="block text-[10px] font-bold text-gray-400 uppercase">
+                Preço p/ Unidade
+              </span>
               <span className="text-sm font-bold text-gray-700">
                 {item.preco.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
               </span>
             </div>
-            
             <div className="bg-gray-50/50 p-3 rounded-lg border border-gray-100">
-              <span className="block text-[10px] font-bold text-gray-400 uppercase">Quantidade Atual</span>
+              <span className="block text-[10px] font-bold text-gray-400 uppercase">
+                Quantidade Atual
+              </span>
               {/* MELHORIA 1: Sufixo de quilos ou sacos dinâmico conforme a categoria */}
               <span className={`text-sm font-bold ${item.qtdAtual <= item.qtdMinima ? 'text-red-600' : 'text-gray-700'}`}>
                 {item.qtdAtual} {obterUnidadeDeMedida(item.categoria)}
@@ -121,23 +115,29 @@ export default function DetalhesItemModal({ item, onClose, onUpdateQuantidade }:
 
             {/* Alternador Estilizado (Abas de Entrada / Saída) */}
             <div className="grid grid-cols-2 gap-2 bg-gray-100 p-1 rounded-lg">
-              <button 
+              <button
                 type="button"
-                onClick={() => { setTipoMovimentacao('ENTRADA'); setErro(''); }}
+                onClick={() => {
+                  setTipoMovimentacao('ENTRADA')
+                  setErro('')
+                }}
                 className={`py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer ${
-                  tipoMovimentacao === 'ENTRADA' 
+                  tipoMovimentacao === 'ENTRADA'
                     ? 'bg-[#5b9e31] text-white shadow-xs' // MELHORIA 2: Cor verde oficial integrada
                     : 'text-gray-500 hover:text-gray-700'
                 }`}
               >
                 Entrada
               </button>
-              <button 
+              <button
                 type="button"
-                onClick={() => { setTipoMovimentacao('SAÍDA'); setErro(''); }}
+                onClick={() => {
+                  setTipoMovimentacao('SAÍDA')
+                  setErro('')
+                }}
                 className={`py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer ${
-                  tipoMovimentacao === 'SAÍDA' 
-                    ? 'bg-red-600 text-white shadow-xs' 
+                  tipoMovimentacao === 'SAÍDA'
+                    ? 'bg-red-600 text-white shadow-xs'
                     : 'text-gray-500 hover:text-gray-700'
                 }`}
               >
@@ -151,10 +151,10 @@ export default function DetalhesItemModal({ item, onClose, onUpdateQuantidade }:
                 Quantidade a movimentar ({obterUnidadeDeMedida(item.categoria)})
               </label>
               {/* MELHORIA 3: step="any" adicionado para não quebrar com quilos quebrados (ex: 2.5) */}
-              <input 
-                type="number" 
+              <input
+                type="number"
                 step="any"
-                placeholder={`Ex: 10 ou 1.5`} 
+                placeholder={`Ex: 10 ou 1.5`}
                 value={qtdMovimentar}
                 onChange={(e) => setQtdMovimentar(e.target.value)}
                 className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
@@ -178,14 +178,14 @@ export default function DetalhesItemModal({ item, onClose, onUpdateQuantidade }:
 
         {/* Rodapé do Modal */}
         <div className="p-4 bg-gray-50/50 border-t border-gray-100 flex items-center justify-end gap-3">
-          <button 
+          <button
             type="button"
             onClick={onClose}
             className="text-xs font-semibold text-gray-400 hover:text-gray-600 transition-colors px-3 py-2 cursor-pointer"
           >
             Cancelar
           </button>
-          <button 
+          <button
             type="button"
             onClick={handleSubmit}
             className="bg-[#5b9e31] hover:bg-[#4a8527] text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xs transition-colors cursor-pointer"
@@ -193,8 +193,7 @@ export default function DetalhesItemModal({ item, onClose, onUpdateQuantidade }:
             Salvar Operação
           </button>
         </div>
-
       </div>
     </div>
-  );
+  )
 }
