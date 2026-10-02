@@ -27,6 +27,8 @@ export interface CustomApi {
   atualizarQuantidade: (id: number, novaQtd: number) => Promise<ItemData>
   removerItem: (id: number) => Promise<boolean>
   buscarItemPorId: (id: number) => Promise<ItemData | null>
+  registrarEntrada: (id: number, quantidade: number) => Promise<ItemData>
+  registrarSaida: (id: number, quantidade: number) => Promise<ItemData>
 }
 
 declare global {

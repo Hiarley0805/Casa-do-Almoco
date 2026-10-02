@@ -8,7 +8,11 @@ const api = {
   atualizarQuantidade: (id: number, novaQtd: number) =>
     ipcRenderer.invoke('itens:atualizar-qtd', { id, novaQtd }),
   removerItem: (id: number) => ipcRenderer.invoke('itens:remover', id),
-  buscarItemPorId: (id: number) => ipcRenderer.invoke('itens:buscar-id', id)
+  buscarItemPorId: (id: number) => ipcRenderer.invoke('itens:buscar-id', id),
+  registrarEntrada: (id: number, quantidade: number) =>
+    ipcRenderer.invoke('itens:entrada', { id, quantidade }),
+  registrarSaida: (id: number, quantidade: number) =>
+    ipcRenderer.invoke('itens:saida', { id, quantidade })
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

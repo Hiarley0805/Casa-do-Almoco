@@ -75,6 +75,14 @@ app.whenReady().then(async () => {
     return ControladorDeItem.atualizarQuantidade(id, novaQtd)
   })
 
+  ipcMain.handle('itens:entrada', (_, { id, quantidade }: { id: number; quantidade: number }) => {
+  return ControladorDeItem.registrarEntrada(id, quantidade)
+  })
+
+  ipcMain.handle('itens:saida', (_, { id, quantidade }: { id: number; quantidade: number }) => {
+    return ControladorDeItem.registrarSaida(id, quantidade)
+  })
+
   ipcMain.handle('itens:remover', (_, id) => {
     return ControladorDeItem.removerItem(id)
   })

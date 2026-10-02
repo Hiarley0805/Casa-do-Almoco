@@ -28,6 +28,11 @@ function mapRowToItem(row: ItemDbRow | undefined | null): ItemModel | null {
   }
 }
 
+function arredondarQtd(valor: number, casas = 3): number {
+  const fator = Math.pow(10, casas)
+  return Math.round(valor * fator) / fator
+}
+
 export const ControladorDeItem = {
   listarItens(): ItemModel[] {
     const db = getDatabase()
@@ -115,6 +120,40 @@ export const ControladorDeItem = {
 
     const itemAtualizado = this.buscarPorId(id)
     return itemAtualizado!
+  },
+
+  registrarEntrada(id: number, quantidade: number): ItemModel {
+  const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
+  if (!Number.isFinite(qtd) || qtd <= 0) {
+    throw new Error('A quantidade deve ser maior que zero.')
+  }
+
+  const item = this.buscarPorId(id)
+  if (!item) {
+    throw new Error('Item não encontrado.')
+  }
+
+  const novoTotal = arredondarQtd(item.qtdAtual + qtd)
+  return this.atualizarQuantidade(id, novoTotal)
+},
+
+  registrarSaida(id: number, quantidade: number): ItemModel {
+    const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
+    if (!Number.isFinite(qtd) || qtd <= 0) {
+      throw new Error('A quantidade deve ser maior que zero.')
+    }
+
+    const item = this.buscarPorId(id)
+    if (!item) {
+      throw new Error('Item não encontrado.')
+    }
+
+    const novoTotal = arredondarQtd(item.qtdAtual - qtd)
+    if (novoTotal < 0) {
+      throw new Error('Quantidade insuficiente em estoque.')
+    }
+
+    return this.atualizarQuantidade(id, novoTotal)
   },
 
   removerItem(id: number): boolean {
