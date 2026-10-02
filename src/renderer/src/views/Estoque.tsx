@@ -96,26 +96,25 @@ export default function Estoque() {
   };
 
   // --- LOGIC DE ATUALIZAÇÃO DE QUANTIDADE NO BANCO ---
-  const handleAtualizarQuantidadeItem = async (idItem: number, novaQuantidade: number) => {
+  const handleRegistrarEntrada = async (id: number, quantidade: number) => {
     try {
-      if (window.api?.atualizarQuantidade) {
-        const itemAtualizado = await window.api.atualizarQuantidade(idItem, novaQuantidade);
-        setItens((prev) => prev.map((item) => (item.id === idItem ? itemAtualizado : item)));
-        setItemSelecionado(null);
-      } else {
-        const listaAtualizada = itens.map((item) => {
-          if (item.id === idItem) {
-            const itemAtualizado = { ...item, qtdAtual: novaQuantidade };
-            setItemSelecionado(itemAtualizado);
-            return itemAtualizado;
-          }
-          return item;
-        });
-        setItens(listaAtualizada);
-        setItemSelecionado(null);
-      }
+      const itemAtualizado = await window.api.registrarEntrada(id, quantidade);
+      setItens((prev) => prev.map((item) => (item.id === id ? itemAtualizado : item)));
+      setItemSelecionado(null);
     } catch (erro) {
-      console.error('Erro ao atualizar quantidade:', erro);
+      console.error('Erro ao registrar entrada:', erro);
+      throw erro;
+    }
+  };
+
+  const handleRegistrarSaida = async (id: number, quantidade: number) => {
+    try {
+      const itemAtualizado = await window.api.registrarSaida(id, quantidade);
+      setItens((prev) => prev.map((item) => (item.id === id ? itemAtualizado : item)));
+      setItemSelecionado(null);
+    } catch (erro) {
+      console.error('Erro ao registrar saída:', erro);
+      throw erro;
     }
   };
 
@@ -299,10 +298,11 @@ export default function Estoque() {
         onSave={handleCadastrarNovoItem}
       />
 
-      <DetalhesItemModal 
-        item={itemSelecionado} 
-        onClose={() => setItemSelecionado(null)} 
-        onUpdateQuantidade={handleAtualizarQuantidadeItem}
+      <DetalhesItemModal
+        item={itemSelecionado}
+        onClose={() => setItemSelecionado(null)}
+        onEntrada={handleRegistrarEntrada}
+        onSaida={handleRegistrarSaida}
       />
 
     </div>
