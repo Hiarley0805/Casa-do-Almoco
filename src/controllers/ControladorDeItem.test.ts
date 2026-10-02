@@ -112,3 +112,49 @@ describe('US1 - Cadastro de itens no estoque', () => {
     expect(lidoDeNovo?.qtdAtual).toBe(30)
   })
 })
+
+describe('US2 - Movimentação de estoque', () => {
+  let id: number
+
+  beforeEach(() => {
+    getDatabase().exec('DELETE FROM itens')
+    id = ControladorDeItem.criarItem({
+      nome: 'Arroz',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 20,
+      qtdMinima: 5,
+      qtdAtual: 10
+    }).id
+  })
+
+  it('CA1 - entrada soma ao valor atual', () => {
+    ControladorDeItem.registrarEntrada(id, 5)
+
+    expect(ControladorDeItem.buscarPorId(id)?.qtdAtual).toBe(15)
+  })
+
+  it('CA2 - saída subtrai do valor atual', () => {
+    ControladorDeItem.registrarSaida(id, 4)
+
+    expect(ControladorDeItem.buscarPorId(id)?.qtdAtual).toBe(6)
+  })
+
+  it('CA3 - saída maior que o disponível é bloqueada', () => {
+    expect(() => ControladorDeItem.registrarSaida(id, 15)).toThrow('Quantidade insuficiente')
+
+    expect(ControladorDeItem.buscarPorId(id)?.qtdAtual).toBe(10)
+  })
+
+  it.each([0, -5])('CA4 - quantidade %s é rejeitada', (valor) => {
+    expect(() => ControladorDeItem.registrarEntrada(id, valor)).toThrow('maior que zero')
+    expect(() => ControladorDeItem.registrarSaida(id, valor)).toThrow('maior que zero')
+  })
+
+  it('CA5 - consulta mostra o novo valor logo após a movimentação', () => {
+    ControladorDeItem.registrarEntrada(id, 5)
+    expect(ControladorDeItem.buscarPorId(id)?.qtdAtual).toBe(15)
+
+    ControladorDeItem.registrarSaida(id, 3)
+    expect(ControladorDeItem.buscarPorId(id)?.qtdAtual).toBe(12)
+  })
+})
