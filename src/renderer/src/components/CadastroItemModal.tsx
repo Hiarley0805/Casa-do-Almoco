@@ -1,19 +1,35 @@
-import React, { useState } from 'react'
+import { useState, type FormEvent } from 'react';
 
-export default function CadastroItemModal({ isOpen, onClose, onSave }) {
-  const [nome, setNome] = useState('')
-  const [preco, setPreco] = useState('')
-  const [categoria, setCategoria] = useState('Bebidas')
-  const [qtdMinima, setQtdMinima] = useState('')
-  const [erro, setErro] = useState('')
+interface NovoItemPayload {
+  nome: string;
+  preco: number;
+  categoria: string;
+  qtdAtual: number;
+  qtdMinima: number;
+}
+
+interface CadastroItemModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSave: (dados: NovoItemPayload) => Promise<boolean> | boolean;
+}
+
+export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroItemModalProps) {
+  // Estados para capturar os dados informados nos campos do formulário
+  const [nome, setNome] = useState('');
+  const [preco, setPreco] = useState('');
+  // CORREÇÃO 1: Alterado de 'Mantimento' para 'Bebidas' (primeira categoria válida do select)
+  const [categoria, setCategoria] = useState('Bebidas');
+  const [qtdMinima, setQtdMinima] = useState('');
+  const [erro, setErro] = useState('');
 
   // Se a prop 'isOpen' for falsa, o componente não renderiza nada na tela
   if (!isOpen) return null
 
   // Função responsável pelas validações de negócio da US1 antes de submeter
-  const handleSubmit = (e) => {
-    e.preventDefault()
-    setErro('')
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErro('');
 
     // Critério 2: Validação de campo obrigatório
     if (!qtdMinima || qtdMinima.trim() === '') {
@@ -30,7 +46,7 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }) {
     }
 
     // Estrutura o objeto que representa o novo item
-    const dadosNovoItem = {
+    const dadosNovoItem: NovoItemPayload = {
       nome: nome.trim() || 'Item sem nome',
       preco: parseFloat(preco) || 0,
       categoria: categoria,
@@ -39,7 +55,7 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }) {
     }
 
     // Dispara a função enviada pelo componente pai para validar duplicados e salvar
-    const sucesso = onSave(dadosNovoItem)
+    const sucesso = await onSave(dadosNovoItem);
 
     // Se houver algum erro de duplicidade retornado do pai, o modal exibe o alerta
     if (!sucesso) {

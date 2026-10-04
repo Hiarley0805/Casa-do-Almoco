@@ -2,7 +2,9 @@ import { app, shell, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { registrarRotasDeItem } from '../routes/itemRoutes'
+import { initDatabase } from './database'
+import { ControladorDeItem } from '../controllers/ControladorDeItem'
+import { startServer, stopServer } from '../server/server'
 
 function createWindow(): void {
   // Create the browser window.
@@ -36,29 +38,84 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(() => {
+// This method will be called when Electron has finished
+// initialization and is ready to create browser windows.
+// Some APIs can only be used after this event occurs.
+app.whenReady().then(async () => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
 
+  // Default open or close DevTools by F12 in development
+  // and ignore CommandOrControl + R in production.
+  // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
+  })
+
+  // Inicializa o banco de dados SQLite e cria a tabela itens
+  initDatabase()
+
+  // Inicia o servidor HTTP Express com Swagger UI na porta 3000
+  try {
+    await startServer(3000)
+  } catch (err) {
+    console.error('[API Server] Falha ao iniciar servidor HTTP:', err)
+  }
+
+  // IPC Handlers para gerenciamento de itens
+  ipcMain.handle('itens:listar', () => {
+    return ControladorDeItem.listarItens()
+  })
+
+  ipcMain.handle('itens:criar', (_, dados) => {
+    return ControladorDeItem.criarItem(dados)
+  })
+
+  ipcMain.handle('itens:atualizar-qtd', (_, { id, novaQtd }) => {
+    return ControladorDeItem.atualizarQuantidade(id, novaQtd)
+  })
+
+  ipcMain.handle('itens:entrada', (_, { id, quantidade }: { id: number; quantidade: number }) => {
+  return ControladorDeItem.registrarEntrada(id, quantidade)
+  })
+
+  ipcMain.handle('itens:saida', (_, { id, quantidade }: { id: number; quantidade: number }) => {
+    return ControladorDeItem.registrarSaida(id, quantidade)
+  })
+
+  ipcMain.handle('itens:remover', (_, id) => {
+    return ControladorDeItem.removerItem(id)
+  })
+
+  ipcMain.handle('itens:buscar-id', (_, id) => {
+    return ControladorDeItem.buscarPorId(id)
   })
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
 
-  // Backend: registra as rotas de estoque ANTES de abrir a janela
-  registrarRotasDeItem()
-
   createWindow()
 
   app.on('activate', function () {
+    // On macOS it's common to re-create a window in the app when the
+    // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
+// Finaliza o servidor HTTP quando a aplicação for encerrada
+app.on('will-quit', () => {
+  stopServer()
+})
+
+// Quit when all windows are closed, except on macOS. There, it's common
+// for applications and their menu bar to stay active until the user quits
+// explicitly with Cmd + Q.
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
 })
+
+// In this file you can include the rest of your app's specific main process
+// code. You can also put them in separate files and require them here.

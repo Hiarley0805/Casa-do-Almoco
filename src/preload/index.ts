@@ -1,14 +1,18 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { Item, NovoItem, ResultadoCadastro } from '../models/Item'
 
 // Custom APIs for renderer
 const api = {
-  listarItens: (): Promise<Item[]> => ipcRenderer.invoke('item:listar'),
-  cadastrarItem: (dados: NovoItem): Promise<ResultadoCadastro> =>
-    ipcRenderer.invoke('item:cadastrar', dados),
-  atualizarQuantidade: (id: number, qtd: number): Promise<Item | null> =>
-    ipcRenderer.invoke('item:atualizarQuantidade', id, qtd)
+  listarItens: () => ipcRenderer.invoke('itens:listar'),
+  criarItem: (dados: unknown) => ipcRenderer.invoke('itens:criar', dados),
+  atualizarQuantidade: (id: number, novaQtd: number) =>
+    ipcRenderer.invoke('itens:atualizar-qtd', { id, novaQtd }),
+  removerItem: (id: number) => ipcRenderer.invoke('itens:remover', id),
+  buscarItemPorId: (id: number) => ipcRenderer.invoke('itens:buscar-id', id),
+  registrarEntrada: (id: number, quantidade: number) =>
+    ipcRenderer.invoke('itens:entrada', { id, quantidade }),
+  registrarSaida: (id: number, quantidade: number) =>
+    ipcRenderer.invoke('itens:saida', { id, quantidade })
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

@@ -1,73 +1,226 @@
-import { app } from 'electron'
-import { join } from 'path'
-import { existsSync, readFileSync, writeFileSync } from 'fs'
-import { Item, NovoItem, ResultadoCadastro } from '../models/Item'
+import { getDatabase } from '../main/database'
+import { ItemModel, NovoItemDTO, Item } from '../models/Item'
 
-const ITENS_INICIAIS: Item[] = [
-  { id: 1, nome: 'Arroz Agulhinha Tipo 1 (Saco 5kg)', preco: 82.0, categoria: 'Alimentos Não Perecíveis', qtdAtual: 12, qtdMinima: 15 },
-  { id: 2, nome: 'Filé de Salmão Fresco (Gros/Kg)', preco: 69.5, categoria: 'Carnes', qtdAtual: 42.6, qtdMinima: 10 },
-  { id: 3, nome: 'Feijão Carioca (Saco 1kg)', preco: 9.5, categoria: 'Alimentos Não Perecíveis', qtdAtual: 8, qtdMinima: 20 },
-  { id: 4, nome: 'Coca-Cola Lata 350ml', preco: 5.0, categoria: 'Bebidas', qtdAtual: 24, qtdMinima: 12 },
-  { id: 5, nome: 'Alface Crespa Hidropônica', preco: 3.5, categoria: 'Vegetais', qtdAtual: 15, qtdMinima: 10 }
-]
+interface ItemDbRow {
+  id: number
+  nome: string
+  categoria: string
+  preco: number
+  qtd_atual: number
+  qtd_minima: number
+  criado_em: string
+  atualizado_em: string
+}
 
-export class ControladorDeItem {
-  private arquivo = join(app.getPath('userData'), 'estoque.json')
-  private itens: Item[]
-
-  constructor() {
-    this.itens = this.carregar()
-  }
-
-  private carregar(): Item[] {
-    try {
-      if (existsSync(this.arquivo)) {
-        return JSON.parse(readFileSync(this.arquivo, 'utf-8')) as Item[]
-      }
-    } catch (erro) {
-      console.error('Falha ao ler estoque.json:', erro)
-    }
-    // Primeira execução: começa com os itens de exemplo
-    writeFileSync(this.arquivo, JSON.stringify(ITENS_INICIAIS, null, 2))
-    return [...ITENS_INICIAIS]
-  }
-
-  private salvar(): void {
-    writeFileSync(this.arquivo, JSON.stringify(this.itens, null, 2))
-  }
-
-  listar(): Item[] {
-    return this.itens
-  }
-
-  cadastrar(dados: NovoItem): ResultadoCadastro {
-    const nome = String(dados.nome ?? '').trim()
-    const preco = Number(dados.preco)
-    const qtdAtual = Number(dados.qtdAtual)
-    const qtdMinima = Number(dados.qtdMinima)
-
-    if (!nome) return { ok: false, erro: 'Informe o nome do item.' }
-    if ([preco, qtdAtual, qtdMinima].some((n) => Number.isNaN(n) || n < 0)) {
-      return { ok: false, erro: 'Preço e quantidades devem ser números maiores ou iguais a zero.' }
-    }
-    if (this.itens.some((i) => i.nome.trim().toLowerCase() === nome.toLowerCase())) {
-      return { ok: false, erro: 'Já existe um item com esse nome.' }
-    }
-
-    const id = this.itens.reduce((max, i) => Math.max(max, i.id), 0) + 1
-    const item: Item = { id, nome, preco, categoria: dados.categoria, qtdAtual, qtdMinima }
-    this.itens = [item, ...this.itens]
-    this.salvar()
-    return { ok: true, item }
-  }
-
-  atualizarQuantidade(id: number, novaQuantidade: number): Item | null {
-    const qtd = Number(novaQuantidade)
-    if (Number.isNaN(qtd) || qtd < 0) return null
-    const alvo = this.itens.find((i) => i.id === id)
-    if (!alvo) return null
-    alvo.qtdAtual = qtd
-    this.salvar()
-    return alvo
+function mapRowToItem(row: ItemDbRow | undefined | null): ItemModel | null {
+  if (!row) return null
+  return {
+    id: row.id,
+    nome: row.nome,
+    categoria: row.categoria,
+    tipo: row.categoria, // alias de compatibilidade com versões antigas
+    preco: Number(row.preco),
+    qtdAtual: Number(row.qtd_atual),
+    qtd: Number(row.qtd_atual), // alias de compatibilidade
+    qtdMinima: Number(row.qtd_minima),
+    criadoEm: row.criado_em,
+    atualizadoEm: row.atualizado_em
   }
 }
+
+function arredondarQtd(valor: number, casas = 3): number {
+  const fator = Math.pow(10, casas)
+  return Math.round(valor * fator) / fator
+}
+
+export const ControladorDeItem = {
+  listarItens(): ItemModel[] {
+    const db = getDatabase()
+    const rows = db.prepare('SELECT * FROM itens ORDER BY id DESC').all() as ItemDbRow[]
+    return rows.map((r) => mapRowToItem(r)!)
+  },
+
+  buscarPorId(id: number): ItemModel | null {
+    const db = getDatabase()
+    const row = db.prepare('SELECT * FROM itens WHERE id = ?').get(id) as ItemDbRow | undefined
+    return mapRowToItem(row)
+  },
+
+  buscarPorNome(nome: string): ItemModel | null {
+    const db = getDatabase()
+    const row = db
+      .prepare('SELECT * FROM itens WHERE LOWER(TRIM(nome)) = LOWER(TRIM(?))')
+      .get(nome) as ItemDbRow | undefined
+    return mapRowToItem(row)
+  },
+
+  jaExiste(
+    nomeOuItem: string | { nome: string; categoria?: string; tipo?: string },
+    categoria?: string
+  ): boolean {
+    const db = getDatabase()
+    let nome: string
+    let cat: string | undefined = categoria
+
+    if (typeof nomeOuItem === 'object' && nomeOuItem !== null) {
+      nome = nomeOuItem.nome
+      cat = cat || nomeOuItem.categoria || nomeOuItem.tipo
+    } else {
+      nome = String(nomeOuItem)
+    }
+
+    if (cat) {
+      const row = db
+        .prepare(
+          'SELECT id FROM itens WHERE LOWER(TRIM(nome)) = LOWER(TRIM(?)) AND LOWER(TRIM(categoria)) = LOWER(TRIM(?))'
+        )
+        .get(nome, cat)
+      return !!row
+    }
+
+    const row = db
+      .prepare('SELECT id FROM itens WHERE LOWER(TRIM(nome)) = LOWER(TRIM(?))')
+      .get(nome)
+    return !!row
+  },
+
+  getItem(item: { nome: string; tipo?: string; categoria?: string }): ItemModel | null {
+    const cat = item.categoria || item.tipo
+    if (cat) {
+      const db = getDatabase()
+      const row = db
+        .prepare(
+          'SELECT * FROM itens WHERE LOWER(TRIM(nome)) = LOWER(TRIM(?)) AND LOWER(TRIM(categoria)) = LOWER(TRIM(?))'
+        )
+        .get(item.nome, cat) as ItemDbRow | undefined
+      return mapRowToItem(row)
+    }
+    return this.buscarPorNome(item.nome)
+  },
+
+  compareItem(
+    item1: { nome: string; tipo?: string; categoria?: string },
+    item2: { nome: string; tipo?: string; categoria?: string }
+  ): boolean {
+    const cat1 = item1.categoria || item1.tipo
+    const cat2 = item2.categoria || item2.tipo
+    return item1.nome === item2.nome && cat1 === cat2
+  },
+
+  criarItem(dados: NovoItemDTO): ItemModel {
+    const { nome, categoria, preco, qtdMinima, qtdAtual = 0 } = dados
+
+    if (!nome || !nome.trim()) {
+      throw new Error('O nome do item é obrigatório.')
+    }
+    if (!categoria || !categoria.trim()) {
+      throw new Error('A categoria é obrigatória.')
+    }
+    if (qtdMinima === undefined || qtdMinima === null || qtdMinima <= 0 || isNaN(qtdMinima)) {
+      throw new Error('A quantidade mínima deve ser maior que zero.')
+    }
+    if (preco < 0 || isNaN(preco)) {
+      throw new Error('O preço não pode ser negativo.')
+    }
+
+    if (this.jaExiste(nome.trim(), categoria.trim())) {
+      throw new Error(`ITEM JÁ EXISTENTE! IMPEDIDO DUPLICIDADE. POR FAVOR, EDITE O ITEM EXISTENTE.`)
+    }
+
+    const db = getDatabase()
+    const stmt = db.prepare(`
+      INSERT INTO itens (nome, categoria, preco, qtd_atual, qtd_minima)
+      VALUES (?, ?, ?, ?, ?)
+    `)
+
+    const result = stmt.run(nome.trim(), categoria.trim(), preco || 0, qtdAtual || 0, qtdMinima)
+    const novoItem = this.buscarPorId(Number(result.lastInsertRowid))
+    if (!novoItem) {
+      throw new Error('Erro ao recuperar o item recém-criado.')
+    }
+    return novoItem
+  },
+
+  atualizarQuantidade(id: number, novaQtd: number): ItemModel {
+    if (novaQtd < 0 || isNaN(novaQtd)) {
+      throw new Error('A quantidade não pode ser negativa.')
+    }
+
+    const itemAtual = this.buscarPorId(id)
+    if (!itemAtual) {
+      throw new Error('Item não encontrado.')
+    }
+
+    const db = getDatabase()
+    db.prepare('UPDATE itens SET qtd_atual = ? WHERE id = ?').run(novaQtd, id)
+
+    const itemAtualizado = this.buscarPorId(id)
+    return itemAtualizado!
+  },
+
+  registrarEntrada(id: number, quantidade: number): ItemModel {
+    const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
+    if (!Number.isFinite(qtd) || qtd <= 0) {
+      throw new Error('A quantidade deve ser maior que zero.')
+    }
+
+    const item = this.buscarPorId(id)
+    if (!item) {
+      throw new Error('Item não encontrado.')
+    }
+
+    const novoTotal = arredondarQtd(item.qtdAtual + qtd)
+    return this.atualizarQuantidade(id, novoTotal)
+  },
+
+  registrarSaida(id: number, quantidade: number): ItemModel {
+    const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
+    if (!Number.isFinite(qtd) || qtd <= 0) {
+      throw new Error('A quantidade deve ser maior que zero.')
+    }
+
+    const item = this.buscarPorId(id)
+    if (!item) {
+      throw new Error('Item não encontrado.')
+    }
+
+    const novoTotal = arredondarQtd(item.qtdAtual - qtd)
+    if (novoTotal < 0) {
+      throw new Error('Quantidade insuficiente em estoque.')
+    }
+
+    return this.atualizarQuantidade(id, novoTotal)
+  },
+
+  removerItem(id: number): boolean {
+    const db = getDatabase()
+    const result = db.prepare('DELETE FROM itens WHERE id = ?').run(id)
+    return result.changes > 0
+  },
+
+  // Mantido para compatibilidade com código anterior caso chamado como fábrica
+  createControladorDeItem() {
+    return this
+  },
+
+  // Suporte a métodos anteriores
+  createItem(nome: string, tipo: string, qtd = 0) {
+    return Item(nome, tipo, 0, qtd)
+  },
+
+  guardarItem(item: { nome: string; tipo: string; qtd?: number; preco?: number; qtdMinima?: number }) {
+    return this.criarItem({
+      nome: item.nome,
+      categoria: item.tipo,
+      preco: item.preco || 0,
+      qtdMinima: item.qtdMinima || 1,
+      qtdAtual: item.qtd || 0
+    })
+  }
+}
+
+export function createControladorDeItem() {
+  return ControladorDeItem
+}
+
+export type ControladorDeItem = typeof ControladorDeItem

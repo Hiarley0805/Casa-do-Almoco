@@ -1,85 +1,136 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import type { ItemData } from '../../../preload/index.d';
 import CadastroItemModal from '../components/CadastroItemModal';
 import DetalhesItemModal from '../components/DetalhesItemModal';
 
 export default function Estoque() {
+  // --- ESTADOS DA TELA ---
   const [pesquisa, setPesquisa] = useState('');
   const [categoriaFiltro, setCategoriaFiltro] = useState('Todas as Categorias');
+  
+  // Itens vindos do banco SQLite via IPC
+  const [itens, setItens] = useState<ItemData[]>([]);
+  const [isCadastroAberto, setIsCadastroAberto] = useState(false);
+  const [itemSelecionado, setItemSelecionado] = useState<ItemData | null>(null);
 
-  const [itens, setItens] = useState<ItemEstoque[]>([]);
-
-  useEffect(() => {
-    window.api.listarItens().then(setItens).catch(console.error);
+  // Carrega itens do banco de dados SQLite
+  const carregarItens = useCallback(async () => {
+    try {
+      if (window.api?.listarItens) {
+        const dados = await window.api.listarItens();
+        setItens(dados);
+      }
+    } catch (err) {
+      console.error('Erro ao carregar itens do banco SQLite:', err);
+    }
   }, []);
 
-  const [isCadastroAberto, setIsCadastroAberto] = useState(false);
-  const [itemSelecionado, setItemSelecionado] = useState<ItemEstoque | null>(null);
+  useEffect(() => {
+    carregarItens();
+  }, [carregarItens]);
 
+  // --- LOGIC DE PAGINAÇÃO: ESTADOS ---
   const [paginaAtual, setPaginaAtual] = useState(1);
   const itensPorPagina = 5;
 
+  // Reseta para a primeira página toda vez que o usuário digitar ou trocar de categoria
   useEffect(() => {
     setPaginaAtual(1);
   }, [pesquisa, categoriaFiltro]);
 
+  // --- FILTRO TRATADO E TOTALMENTE SEGURO ---
   const itensFiltrados = itens.filter((item) => {
     const bateuPesquisa = item.nome.toLowerCase().includes(pesquisa.toLowerCase());
-
+    
+    // Normaliza os textos para evitar que erros de maiúsculas/minúsculas ou espaços quebrem o filtro
     const filtroNormalizado = categoriaFiltro.trim().toLowerCase();
     const categoriaItemNormalizada = item.categoria ? item.categoria.trim().toLowerCase() : '';
 
-    const bateuCategoria =
-      filtroNormalizado === 'todas as categorias' ||
+    const bateuCategoria = 
+      filtroNormalizado === 'todas as categorias' || 
       categoriaItemNormalizada === filtroNormalizado;
 
     return bateuPesquisa && bateuCategoria;
   });
 
+  // --- CÁLCULOS DINÂMICOS DA PAGINAÇÃO ---
   const totalItens = itensFiltrados.length;
   const totalPaginas = Math.ceil(totalItens / itensPorPagina);
-
+  
   const indiceUltimoItem = paginaAtual * itensPorPagina;
   const indicePrimeiroItem = indiceUltimoItem - itensPorPagina;
-
+  
+  // Array final fatiado que alimenta o .map da sua tabela
   const itensPaginados = itensFiltrados.slice(indicePrimeiroItem, indiceUltimoItem);
 
   const primeiroItemExibido = totalItens === 0 ? 0 : indicePrimeiroItem + 1;
   const ultimoItemExibido = Math.min(indiceUltimoItem, totalItens);
 
-  const handleCadastrarNovoItem = (dadosNovoItem: Omit<ItemEstoque, 'id'>) => {
-    const nomeDuplicado = itens.some(
-      (item) => item.nome.toLowerCase().trim() === dadosNovoItem.nome.toLowerCase().trim()
-    );
-
-    if (nomeDuplicado) return false;
-
-    window.api.cadastrarItem(dadosNovoItem).then((resultado) => {
-      if (resultado.ok && resultado.item) {
-        setItens((prev) => [resultado.item as ItemEstoque, ...prev]);
+  // --- LOGIC DE CADASTRO COM PERSISTÊNCIA NO BANCO ---
+  const handleCadastrarNovoItem = async (dadosNovoItem: {
+    nome: string;
+    preco: number;
+    categoria: string;
+    qtdAtual: number;
+    qtdMinima: number;
+  }): Promise<boolean> => {
+    try {
+      if (window.api?.criarItem) {
+        await window.api.criarItem(dadosNovoItem);
+        await carregarItens();
+        return true;
       } else {
-        alert(resultado.erro ?? 'Não foi possível cadastrar o item.');
+        // Fallback local caso executado fora do Electron
+        const nomeDuplicado = itens.some(
+          (item) => item.nome.toLowerCase().trim() === dadosNovoItem.nome.toLowerCase().trim()
+        );
+        if (nomeDuplicado) return false;
+        const itemFinalizado: ItemData = { id: Date.now(), ...dadosNovoItem };
+        setItens([itemFinalizado, ...itens]);
+        return true;
       }
-    });
-    return true;
-  };
-
-  const handleAtualizarQuantidadeItem = async (idItem: number, novaQuantidade: number) => {
-    const atualizado = await window.api.atualizarQuantidade(idItem, novaQuantidade);
-    if (atualizado) {
-      setItens((prev) => prev.map((item) => (item.id === idItem ? atualizado : item)));
+    } catch (erro) {
+      console.error('Erro ao cadastrar novo item:', erro);
+      return false;
     }
-    setItemSelecionado(null);
   };
 
-  return (
-    <div className="p-8 w-full min-h-screen bg-gray-50 select-none relative overflow-y-auto">
+  // --- LOGIC DE ATUALIZAÇÃO DE QUANTIDADE NO BANCO ---
+  const handleRegistrarEntrada = async (id: number, quantidade: number) => {
+    try {
+      const itemAtualizado = await window.api.registrarEntrada(id, quantidade);
+      setItens((prev) => prev.map((item) => (item.id === id ? itemAtualizado : item)));
+      setItemSelecionado(null);
+    } catch (erro) {
+      console.error('Erro ao registrar entrada:', erro);
+      throw erro;
+    }
+  };
 
+  const handleRegistrarSaida = async (id: number, quantidade: number) => {
+    try {
+      const itemAtualizado = await window.api.registrarSaida(id, quantidade);
+      setItens((prev) => prev.map((item) => (item.id === id ? itemAtualizado : item)));
+      setItemSelecionado(null);
+    } catch (erro) {
+      console.error('Erro ao registrar saída:', erro);
+      throw erro;
+    }
+  };
+
+
+      return (
+    <div className="p-8 w-full min-h-screen bg-gray-50 select-none relative overflow-y-auto">
+      
+      {/* TÍTULO DA TELA */}
       <div>
         <h1 className="text-3xl font-bold text-gray-900 font-serif tracking-wide">Lista de estoque</h1>
       </div>
 
+      {/* ESPAÇO VAZIO FÍSICO */}
       <div className="h-6 w-full block"></div>
 
+      {/* BARRA DE FERRAMENTAS */}
       <div className="flex flex-col md:flex-row md:items-center gap-3 max-w-2xl">
         <div className="relative flex-1">
           <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
@@ -96,6 +147,7 @@ export default function Estoque() {
           />
         </div>
 
+        {/* SELECT ATUALIZADO E TOTALMENTE CORRESPONDENTE AO FILTRO */}
         <select
           value={categoriaFiltro}
           onChange={(e) => setCategoriaFiltro(e.target.value)}
@@ -109,17 +161,20 @@ export default function Estoque() {
         </select>
       </div>
 
+      {/* ESPAÇO VAZIO FÍSICO */}
       <div className="h-8 w-full block"></div>
 
+      {/* BOX DA TABELA BRANCA */}
       <div className="bg-white border border-gray-100 rounded-xl shadow-sm overflow-hidden">
-
+        
+        {/* CABEÇALHO DO BOX */}
         <div className="py-6 px-6 border-b border-gray-100 flex items-center justify-between">
           <div>
             <h2 className="text-sm font-bold text-gray-700">Lista de itens no estoque</h2>
             <p className="text-[11px] text-gray-400 mt-1">Os resultados abaixo mostram os itens do estoque.</p>
           </div>
-
-          <button
+          
+          <button 
             onClick={() => setIsCadastroAberto(true)}
             className="flex items-center justify-center gap-2 bg-[#5b9e31] hover:bg-[#4a8527] text-white px-4 py-2 rounded-lg text-xs font-semibold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
           >
@@ -127,6 +182,7 @@ export default function Estoque() {
           </button>
         </div>
 
+        {/* TABELA DE PRODUTOS */}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -141,13 +197,14 @@ export default function Estoque() {
             <tbody className="divide-y divide-gray-100">
               {itensPaginados.length > 0 ? (
                 itensPaginados.map((item) => (
-                  <tr
-                    key={item.id}
+                  <tr 
+                    key={item.id} 
                     onClick={() => setItemSelecionado(item)}
                     className="hover:bg-green-50/30 transition-colors text-xs font-medium text-gray-700 cursor-pointer h-[88px] align-middle"
                   >
                     <td className="px-6">
                       <div className="flex items-center gap-4">
+                        {/* ICONES E CORES CONFIGURADOS POR CATEGORIA */}
                         <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-xl border flex-shrink-0 overflow-hidden ${
                           item.categoria === 'Bebidas' ? 'bg-blue-50 border-blue-200' :
                           item.categoria === 'Carnes' ? 'bg-red-50 border-red-200' :
@@ -187,13 +244,14 @@ export default function Estoque() {
           </table>
         </div>
 
+        {/* PAGINAÇÃO DINÂMICA INTEGRADA */}
         <div className="p-4 border-t border-gray-100 flex items-center justify-between text-xs text-gray-400 font-medium">
           <div>
             Mostrando {primeiroItemExibido}-{ultimoItemExibido} de {totalItens} itens
           </div>
-
+          
           <div className="flex items-center gap-1">
-            <button
+            <button 
               onClick={() => setPaginaAtual((prev) => Math.max(prev - 1, 1))}
               disabled={paginaAtual === 1}
               className={`w-7 h-7 flex items-center justify-center rounded border border-gray-200 transition-colors ${
@@ -219,7 +277,7 @@ export default function Estoque() {
               );
             })}
 
-            <button
+            <button 
               onClick={() => setPaginaAtual((prev) => Math.min(prev + 1, totalPaginas))}
               disabled={paginaAtual === totalPaginas || totalPaginas <= 1}
               className={`w-7 h-7 flex items-center justify-center rounded border border-gray-200 transition-colors ${
@@ -233,7 +291,8 @@ export default function Estoque() {
 
       </div>
 
-      <CadastroItemModal
+      {/* MODAIS */}
+      <CadastroItemModal 
         isOpen={isCadastroAberto}
         onClose={() => setIsCadastroAberto(false)}
         onSave={handleCadastrarNovoItem}
@@ -242,7 +301,8 @@ export default function Estoque() {
       <DetalhesItemModal
         item={itemSelecionado}
         onClose={() => setItemSelecionado(null)}
-        onUpdateQuantidade={handleAtualizarQuantidadeItem}
+        onEntrada={handleRegistrarEntrada}
+        onSaida={handleRegistrarSaida}
       />
 
     </div>

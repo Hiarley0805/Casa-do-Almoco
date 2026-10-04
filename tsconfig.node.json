@@ -4,9 +4,11 @@
     "electron.vite.config.*",
     "src/main/**/*",
     "src/preload/**/*",
-    "src/routes/**/*",
+    "src/models/**/*",
     "src/controllers/**/*",
-    "src/models/**/*"
+    "src/routes/**/*",
+    "src/server/**/*",
+    "src/docs/**/*"
   ],
   "compilerOptions": {
     "composite": true,

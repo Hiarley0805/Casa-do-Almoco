@@ -1,10 +1,18 @@
-import React, { useState, useEffect } from 'react'
+import { useState, useEffect, type FormEvent } from 'react';
+import type { ItemData } from '../../../preload/index.d';
 
-export default function DetalhesItemModal({ item, onClose, onUpdateQuantidade }) {
+interface DetalhesItemModalProps {
+  item: ItemData | null;
+  onClose: () => void;
+  onEntrada: (id: number, quantidade: number) => Promise<void>;
+  onSaida: (id: number, quantidade: number) => Promise<void>;
+}
+
+export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida }: DetalhesItemModalProps) {
   // Estados para gerenciar o tipo de ação ('ENTRADA' ou 'SAÍDA'), valor do input e mensagens de erro
-  const [tipoMovimentacao, setTipoMovimentacao] = useState('ENTRADA')
-  const [qtdMovimentar, setQtdMovimentar] = useState('')
-  const [erro, setErro] = useState('')
+  const [tipoMovimentacao, setTipoMovimentacao] = useState<'ENTRADA' | 'SAÍDA'>('ENTRADA'); 
+  const [qtdMovimentar, setQtdMovimentar] = useState('');
+  const [erro, setErro] = useState('');
 
   // Limpa os campos de erro e quantidade sempre que o item focado mudar
   useEffect(() => {
@@ -16,44 +24,39 @@ export default function DetalhesItemModal({ item, onClose, onUpdateQuantidade })
   if (!item) return null
 
   // FUNÇÃO AUXILIAR: Define dinamicamente o sufixo de medida baseado na categoria
-  const obterUnidadeDeMedida = (categoriaItem) => {
-    if (categoriaItem === 'Carnes' || categoriaItem === 'Vegetais') return 'kg'
-    if (categoriaItem === 'Bebidas') return 'unid.'
-    return 'sacos' // Alimentos Não Perecíveis / Padrão
-  }
+  const obterUnidadeDeMedida = (categoriaItem: string) => {
+    if (categoriaItem === 'Carnes' || categoriaItem === 'Vegetais') return 'kg';
+    if (categoriaItem === 'Bebidas') return 'unid.';
+    return 'sacos'; // Alimentos Não Perecíveis / Padrão
+  };
 
-  const handleSubmit = (e) => {
-    e.preventDefault()
-    setErro('')
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErro('');
 
     const valorMovimentar = parseFloat(qtdMovimentar)
 
-    // Critério 4: Validação de valor igual a zero, negativo ou vazio
+    // Validação de formato
     if (!qtdMovimentar || valorMovimentar <= 0 || isNaN(valorMovimentar)) {
       setErro('REJEITADO: POR FAVOR, SOLICITE UM VALOR VÁLIDO E MAIOR QUE ZERO')
       return
     }
 
-    // Critério 3: Validação de saída maior que a quantidade disponível no momento
-    if (tipoMovimentacao === 'SAÍDA' && valorMovimentar > item.qtdAtual) {
-      setErro('BLOQUEADO: NÃO HÁ QUANTIDADE SUFICIENTE NO ESTOQUE PARA ESTA SAÍDA')
-      return
+    // Chama o backend — ele valida "saída > estoque"
+    try {
+      if (tipoMovimentacao === 'ENTRADA') {
+        await onEntrada(item.id, valorMovimentar);
+      } else {
+        await onSaida(item.id, valorMovimentar);
+      }
+      setQtdMovimentar('');
+    } catch (err) {
+      let mensagem = err instanceof Error ? err.message : 'Erro ao registrar movimentação.';
+      const match = mensagem.match(/Error: (.+)$/);
+      if (match) mensagem = match[1];
+      setErro(mensagem.toUpperCase());
     }
-
-    // Calcula a nova quantidade com base na operação escolhida
-    let novaQuantidade = item.qtdAtual
-    if (tipoMovimentacao === 'ENTRADA') {
-      novaQuantidade += valorMovimentar
-    } else {
-      novaQuantidade -= valorMovimentar
-    }
-
-    // Dispara a função atualizadora no componente pai (Estoque.jsx)
-    onUpdateQuantidade(item.id, novaQuantidade)
-
-    // Limpa o input de quantidade para permitir novas movimentações seguidas
-    setQtdMovimentar('')
-  }
+  };
 
   return (
     // Fundo escurecido e desfocado com bloqueio de seleção de texto nativo de desktop
