@@ -29,72 +29,91 @@ O diagrama abaixo ilustra a linha do tempo do repositório, demonstrando como a 
 
 ```mermaid
 flowchart TD
-    %% Nós da linhagem base
-    c_init["0c31e91<br/>Esqueleto inicial<br/>(Electron Vite + SQLite)"]
-    c_tw["811c362<br/>Instalado Tailwind"]
-    c_scripts["6141d98<br/>chore: allowScripts"]
+    subgraph INICIO[" Origem do Repositório "]
+        c_init["0c31e91<br/>Esqueleto inicial<br/>(Electron Vite + SQLite)"]
+        c_tw["811c362<br/>Tailwind CSS"]
+    end
 
-    %% Branches externas integradas
-    c_tela["origin/tela/lista-de-estoque<br/>(a2d49d0) Primeira entrega UI"]
-    c_api["origin/APIClasses<br/>(f13f95f) ControlItem em memória"]
+    subgraph FEATURES_BASE[" Entregas Iniciais "]
+        c_tela["origin/tela/lista-de-estoque<br/>(a2d49d0)<br/>Interface do Estoque"]
+        c_api["origin/APIClasses<br/>(f13f95f)<br/>Classes em Memória"]
+    end
 
-    %% Linhagem main
-    c_main_merge["3910ed9<br/>Merge branch 'main'"]
-    c_fix_files["810052b / de06887<br/>fix: Corrigindo arquivos"]
-    c_modal_adj["10d2de1 / 16aabd3<br/>Ajuste Cadastro ItemModal"]
-    c_mais_aj["8ce9970 / 2d421d9<br/>Mais ajustes (main)"]
+    subgraph MAIN_ANTIGA[" Histórico da Main (Antes do SQLite) "]
+        c_pr1["PR #1 (a293c00)<br/>Merge tela/lista-de-estoque"]
+        c_pr2["PR #2 (894274a)<br/>Merge APIClasses"]
+        c_scripts["6141d98<br/>chore: allowScripts"]
+        c_mmerge["3910ed9<br/>Merge branch 'main'"]
+        c_fix_files["810052b<br/>fix: Corrigindo arquivos"]
+        c_modal_adj["10d2de1<br/>Ajuste Cadastro ItemModal"]
+        c_mais_aj["8ce9970<br/>Mais ajustes (Paulo)"]
+    end
 
-    %% Branch conectandoFrontBack
-    c_frontback["origin/conectandoFrontBack<br/>(d723256)<br/>release/Cadastrar e Alterar Item<br/><b>* Implementação com estoque.json *</b>"]
+    subgraph JSON_BRANCH[" Branch conectandoFrontBack (PR #7) "]
+        c_frontback["origin/conectandoFrontBack<br/>(d723256)<br/>release/Cadastrar e Alterar Item<br/><i>* Persistência em estoque.json *</i>"]
+        c_pr7["PR #7 (7b64934)<br/>Merge conectandoFrontBack na main<br/><b>* JSON temporário entrou na main *</b>"]
+    end
 
-    %% Linhagem SQLite
-    c_sqlite_merge["b7e1a0c<br/>Merge APIClasses na branch SQLite"]
-    c_sqlite_table["7ec639d<br/>feat: tabela SQLite itens, controller e index"]
-    c_sqlite_sync["723342c<br/>feat: sincronização SQLite com tela"]
-    c_swagger["610367d<br/>feat: rotas Express + Swagger UI"]
-    c_us1["origin/teste/us1-cadastro-item<br/>(e45ba75) Testes US1 (Vitest)"]
-    c_us2_ctrl["41e8294<br/>feat: registrarEntrada/Saida no controller + IPC"]
-    c_us2_test["728b35b<br/>test: critérios US2 com Vitest"]
-    c_us2_ui["origin/feature/us2-movimentacao-estoque<br/>(b1c7748) Liga modal à US2"]
-    c_head["feature/tabela-item-bd-sqlite (HEAD atual)<br/>(672af8d)<br/>fix: resolve conflitos SQLite + US1/US2<br/><b>* SQLite + US1 + US2 + Swagger + Testes *</b>"]
+    subgraph SQLITE_BRANCH[" Branch feature/tabela-item-bd-sqlite (Definitiva) "]
+        c_sqlite_merge["b7e1a0c<br/>Merge APIClasses"]
+        c_sqlite_table["7ec639d<br/>feat: Tabela SQLite itens + Controller"]
+        c_sqlite_sync["723342c<br/>feat: Sincronização SQLite com tela"]
+        c_swagger["610367d<br/>feat: Rotas Express + Swagger UI"]
+        c_us1["origin/teste/us1-cadastro-item<br/>(e45ba75)<br/>Testes US1 Vitest (Cadastro)"]
+        c_us2_ctrl["41e8294<br/>feat: Entrada e Saída no Controller + IPC"]
+        c_us2_test["728b35b<br/>test: Testes US2 Vitest (Entrada/Saída)"]
+        c_us2_ui["origin/feature/us2-movimentacao-estoque<br/>(b1c7748)<br/>Liga modal à US2"]
+        c_cherry["de06887 / 16aabd3 / 2d421d9<br/>Rebase ajustes de UI da main"]
+        c_head_sqlite["672af8d<br/>fix: Conflitos SQLite + US1/US2<br/><b>* 12 Testes Vitest Ativos *</b>"]
+    end
 
-    %% Tentativa de Merge conflitante
-    c_merge_conflito{"Tentativa de Merge<br/>(conectandoFrontBack -> SQLite)<br/><b>STATUS: CONFLITO TOTAL</b><br/>(Recomendação: git merge --abort)"}
+    subgraph CONSOLIDACAO[" Consolidação Atual da Main (SQLite Venceu) "]
+        c_merge_final["9f508e4<br/><b>Merge branch 'feature/tabela-item-bd-sqlite' into main</b><br/>✅ SQLite substitui JSON<br/>✅ US1 + US2 + Swagger + Testes integrados<br/>✅ allowScripts preservado"]
+        c_docs["c02878c (HEAD atual)<br/>docs: Relatório de migração e conflitos<br/><b>[Árvore de Trabalho Limpa]</b>"]
+    end
 
     %% Conexões
-    c_init --> c_tw --> c_scripts
+    c_init --> c_tw
     c_init --> c_tela
     c_init --> c_api
-    c_scripts --> c_main_merge
-    c_tela --> c_main_merge
-    c_api --> c_main_merge
-    c_main_merge --> c_fix_files --> c_modal_adj --> c_mais_aj
-    c_mais_aj --> c_frontback
+    c_tw --> c_scripts
+    c_tela --> c_pr1
+    c_api --> c_pr2
+    c_scripts --> c_mmerge
+    c_pr1 --> c_mmerge
+    c_pr2 --> c_mmerge
+    c_mmerge --> c_fix_files --> c_modal_adj --> c_mais_aj
 
-    %% Fluxo SQLite
+    %% Rota do JSON
+    c_mais_aj --> c_frontback
+    c_mais_aj --> c_pr7
+    c_frontback --> c_pr7
+
+    %% Rota do SQLite
     c_tw --> c_sqlite_merge
     c_api --> c_sqlite_merge
     c_sqlite_merge --> c_sqlite_table --> c_sqlite_sync --> c_swagger --> c_us1
-    c_us1 --> c_us2_ctrl --> c_us2_test --> c_us2_ui
-    c_mais_aj -.->|rebase/cherry-pick| c_head
-    c_us2_ui --> c_head
+    c_us1 --> c_us2_ctrl --> c_us2_test --> c_us2_ui --> c_cherry --> c_head_sqlite
 
-    %% Conflito
-    c_frontback -.->|tentativa de merge desnecessária| c_merge_conflito
-    c_head -.-> c_merge_conflito
+    %% Grande Merge Final
+    c_pr7 --> c_merge_final
+    c_head_sqlite --> c_merge_final
+    c_merge_final --> c_docs
 
-    %% Estilos
-    classDef base fill:#f9f9f9,stroke:#999,stroke-width:1px;
-    classDef mainBranch fill:#e3f2fd,stroke:#1e88e5,stroke-width:2px;
-    classDef frontback fill:#fff3e0,stroke:#fb8c00,stroke-width:2px;
-    classDef sqliteBranch fill:#e8f5e9,stroke:#2e7d32,stroke-width:3px;
-    classDef conflict fill:#ffebee,stroke:#c62828,stroke-width:2px,stroke-dasharray: 5 5;
+    %% Estilos Visuais
+    classDef initStyle fill:#f5f5f5,stroke:#757575,stroke-width:1px;
+    classDef mainOldStyle fill:#e3f2fd,stroke:#1976d2,stroke-width:2px;
+    classDef jsonStyle fill:#fff3e0,stroke:#fb8c00,stroke-width:2px;
+    classDef sqliteStyle fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px;
+    classDef mergeStyle fill:#e8eaf6,stroke:#3f51b5,stroke-width:3px;
+    classDef headStyle fill:#c8e6c9,stroke:#1b5e20,stroke-width:3px;
 
-    class c_init,c_tw,c_scripts,c_tela,c_api,c_main_merge base;
-    class c_fix_files,c_modal_adj,c_mais_aj mainBranch;
-    class c_frontback frontback;
-    class c_sqlite_merge,c_sqlite_table,c_sqlite_sync,c_swagger,c_us1,c_us2_ctrl,c_us2_test,c_us2_ui,c_head sqliteBranch;
-    class c_merge_conflito conflict;
+    class c_init,c_tw,c_tela,c_api initStyle;
+    class c_pr1,c_pr2,c_scripts,c_mmerge,c_fix_files,c_modal_adj,c_mais_aj mainOldStyle;
+    class c_frontback,c_pr7 jsonStyle;
+    class c_sqlite_merge,c_sqlite_table,c_sqlite_sync,c_swagger,c_us1,c_us2_ctrl,c_us2_test,c_us2_ui,c_cherry,c_head_sqlite sqliteStyle;
+    class c_merge_final mergeStyle;
+    class c_docs headStyle;
 ```
 
 ---
