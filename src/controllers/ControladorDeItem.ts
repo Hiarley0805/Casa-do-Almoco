@@ -1,4 +1,3 @@
-
 import { getDatabase } from '../main/database'
 import { ItemModel, NovoItemDTO, Item } from '../models/Item'
 
@@ -55,14 +54,27 @@ export const ControladorDeItem = {
     return mapRowToItem(row)
   },
 
-  jaExiste(nome: string, categoria?: string): boolean {
+  jaExiste(
+    nomeOuItem: string | { nome: string; categoria?: string; tipo?: string },
+    categoria?: string
+  ): boolean {
     const db = getDatabase()
-    if (categoria) {
+    let nome: string
+    let cat: string | undefined = categoria
+
+    if (typeof nomeOuItem === 'object' && nomeOuItem !== null) {
+      nome = nomeOuItem.nome
+      cat = cat || nomeOuItem.categoria || nomeOuItem.tipo
+    } else {
+      nome = String(nomeOuItem)
+    }
+
+    if (cat) {
       const row = db
         .prepare(
           'SELECT id FROM itens WHERE LOWER(TRIM(nome)) = LOWER(TRIM(?)) AND LOWER(TRIM(categoria)) = LOWER(TRIM(?))'
         )
-        .get(nome, categoria)
+        .get(nome, cat)
       return !!row
     }
 
@@ -70,6 +82,29 @@ export const ControladorDeItem = {
       .prepare('SELECT id FROM itens WHERE LOWER(TRIM(nome)) = LOWER(TRIM(?))')
       .get(nome)
     return !!row
+  },
+
+  getItem(item: { nome: string; tipo?: string; categoria?: string }): ItemModel | null {
+    const cat = item.categoria || item.tipo
+    if (cat) {
+      const db = getDatabase()
+      const row = db
+        .prepare(
+          'SELECT * FROM itens WHERE LOWER(TRIM(nome)) = LOWER(TRIM(?)) AND LOWER(TRIM(categoria)) = LOWER(TRIM(?))'
+        )
+        .get(item.nome, cat) as ItemDbRow | undefined
+      return mapRowToItem(row)
+    }
+    return this.buscarPorNome(item.nome)
+  },
+
+  compareItem(
+    item1: { nome: string; tipo?: string; categoria?: string },
+    item2: { nome: string; tipo?: string; categoria?: string }
+  ): boolean {
+    const cat1 = item1.categoria || item1.tipo
+    const cat2 = item2.categoria || item2.tipo
+    return item1.nome === item2.nome && cat1 === cat2
   },
 
   criarItem(dados: NovoItemDTO): ItemModel {
@@ -124,19 +159,19 @@ export const ControladorDeItem = {
   },
 
   registrarEntrada(id: number, quantidade: number): ItemModel {
-  const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
-  if (!Number.isFinite(qtd) || qtd <= 0) {
-    throw new Error('A quantidade deve ser maior que zero.')
-  }
+    const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
+    if (!Number.isFinite(qtd) || qtd <= 0) {
+      throw new Error('A quantidade deve ser maior que zero.')
+    }
 
-  const item = this.buscarPorId(id)
-  if (!item) {
-    throw new Error('Item não encontrado.')
-  }
+    const item = this.buscarPorId(id)
+    if (!item) {
+      throw new Error('Item não encontrado.')
+    }
 
-  const novoTotal = arredondarQtd(item.qtdAtual + qtd)
-  return this.atualizarQuantidade(id, novoTotal)
-},
+    const novoTotal = arredondarQtd(item.qtdAtual + qtd)
+    return this.atualizarQuantidade(id, novoTotal)
+  },
 
   registrarSaida(id: number, quantidade: number): ItemModel {
     const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
@@ -188,91 +223,4 @@ export function createControladorDeItem() {
   return ControladorDeItem
 }
 
-import { Item, Item as ItemFactory } from '../models/Item.js'
-
-export interface ControladorDeItem {
-    itensList: Item[]
-
-    gerarId(): number
-    listarItens(): Item[]
-    createItem(nome: string, tipo: string, qtd?: number): Item
-    guardarItem(item: Item): Item
-    buscarPorId(id: number): Item | null
-    removerItem(id: number): boolean
-    jaExiste(item: Item): boolean
-    getItem(item: Item): Item | null
-    compareItem(item1: Item, item2: Item): boolean
-}
-
-export function createControladorDeItem(): ControladorDeItem {
-    let proximoId = 1
-
-    return {
-        itensList: [],
-
-        gerarId() {
-            return proximoId++
-        },
-
-        listarItens() {
-            return this.itensList
-        },
-
-        createItem(nome: string, tipo: string, qtd: number = 0) {
-            return ItemFactory(nome, tipo, this.gerarId(), qtd)
-        },
-
-        guardarItem(item: Item) {
-            if (this.jaExiste(item) == true) {
-                throw new Error(`Já existe um item "${item.nome}" do tipo "${item.tipo}"`)
-            }
-            this.itensList.push(item)
-            return item
-        },
-
-        buscarPorId(id: number) {
-            for (let i = 0; i < this.itensList.length; i++) {
-                if (this.itensList[i].id === id) {
-                    return this.itensList[i]
-                }
-            }
-            return null
-        },
-
-        removerItem(id: number) {
-            for (let i = 0; i < this.itensList.length; i++) {
-                if (this.itensList[i].id === id) {
-                    this.itensList.splice(i, 1)
-                    return true
-                }
-            }
-            return false
-        },
-
-        jaExiste(item: Item) {
-            for (let i = 0; i < this.itensList.length; i++) {
-                if (this.compareItem(item, this.itensList[i]) == true) {
-                    return true
-                }
-            }
-            return false
-        },
-
-        getItem(item: Item) {
-            for (let i = 0; i < this.itensList.length; i++) {
-                if (this.compareItem(item, this.itensList[i]) == true) {
-                    return this.itensList[i]
-                }
-            }
-            return null
-        },
-
-        compareItem(item1: Item, item2: Item) {
-            if (item1.nome == item2.nome && item1.tipo == item2.tipo) {
-                return true
-            }
-            return false
-        }
-    }
-}
->>>>>>> 810052b (fix/Corrigindo arquivos)
+export type ControladorDeItem = typeof ControladorDeItem
