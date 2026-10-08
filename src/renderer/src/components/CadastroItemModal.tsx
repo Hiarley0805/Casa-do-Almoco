@@ -14,79 +14,143 @@ interface CadastroItemModalProps {
   onSave: (dados: NovoItemPayload) => Promise<boolean> | boolean;
 }
 
+interface CamposFormulario {
+  nome: string;
+  preco: string;
+  qtdMinima: string;
+}
+
+
+const CATEGORIA_PADRAO = 'Bebidas';
+
+const CATEGORIAS = ['Bebidas', 'Carnes', 'Vegetais', 'Alimentos Não Perecíveis'];
+
+// Mensagens de erro centralizadas
+const ERROS = {
+  NOME_OBRIGATORIO: 'O CAMPO NOME DO ITEM É OBRIGATÓRIO',
+  PRECO_INVALIDO: 'O CAMPO PREÇO É OBRIGATÓRIO E DEVE SER MAIOR QUE ZERO',
+  QTD_MINIMA_OBRIGATORIA: 'O CAMPO QUANTIDADE MÍNIMA É OBRIGATÓRIO',
+  QTD_MINIMA_INVALIDA: 'REJEITADO: INSIRA UM VALOR DE QUANTIDADE MÍNIMA VÁLIDO E MAIOR QUE ZERO',
+  ITEM_DUPLICADO: 'ITEM JÁ EXISTENTE! IMPEDIDO DUPLICIDADE. POR FAVOR, EDITE O ITEM EXISTENTE.',
+  SO_NUMEROS: 'O NOME NÃO PODE CONTER SÓ NÚMEROS E SINAIS!'
+};
+
+ //Verifica se os campos obrigatórios (nome, preço e quantidade mínima) foram preenchidos.
+ // Retorna a mensagem de erro do primeiro campo que estiver faltando, ou null se estiver tudo preenchido.
+
+function validarCamposPreenchidos({ nome, preco, qtdMinima }: CamposFormulario): string | null {
+  if (nome.trim() === '') return ERROS.NOME_OBRIGATORIO;
+  if (preco.trim() === '') {
+    return ERROS.PRECO_INVALIDO;
+  }
+  if (qtdMinima.trim() === '') {
+    return ERROS.QTD_MINIMA_OBRIGATORIA
+  }
+  return null;
+}
+
+
+//Verifica se os valores numéricos informados são válidos (números maiores que zero).
+//Retorna a mensagem de erro correspondente, ou null se estiver tudo válido.
+
+function validarValoresNumericos({ preco, qtdMinima }: CamposFormulario): string | null {
+  const precoNum = parseFloat(preco);
+  if (isNaN(precoNum) || precoNum <= 0) return ERROS.PRECO_INVALIDO;
+
+  const qtdMinimaNum = parseFloat(qtdMinima);
+  if (isNaN(qtdMinimaNum) || qtdMinimaNum <= 0) return ERROS.QTD_MINIMA_INVALIDA;
+
+  return null;
+}
+
+/**
+ * Verifica se o nome contém pelo menos uma letra (inclui acentuadas).
+ * Rejeita nomes só com números, símbolos ou espaços, como "123", "###" ou "12-34".
+ * Aceita "Coca 2L" e "Arroz 5kg".
+ */
+function validarNome(nome: string): string | null {
+  if (!/\p{L}/u.test(nome)) return ERROS.SO_NUMEROS;
+  return null;
+}
+
+//Executa todas as validações na ordem: preenchido, nome válido e valores numéricos válidos.
+
+function validarFormulario(campos: CamposFormulario): string | null {
+  return (
+    validarCamposPreenchidos(campos) ?? validarNome(campos.nome) ?? validarValoresNumericos(campos)
+  );
+}
+
 export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroItemModalProps) {
   // Estados para capturar os dados informados nos campos do formulário
   const [nome, setNome] = useState('');
   const [preco, setPreco] = useState('');
-  // CORREÇÃO 1: Alterado de 'Mantimento' para 'Bebidas' (primeira categoria válida do select)
-  const [categoria, setCategoria] = useState('Bebidas');
+  const [categoria, setCategoria] = useState(CATEGORIA_PADRAO);
   const [qtdMinima, setQtdMinima] = useState('');
   const [erro, setErro] = useState('');
 
   // Se a prop 'isOpen' for falsa, o componente não renderiza nada na tela
-  if (!isOpen) return null
+  if (!isOpen) return null;
 
-  // Função responsável pelas validações de negócio da US1 antes de submeter
+  const limparFormulario = () => {
+    setNome('');
+    setPreco('');
+    setCategoria(CATEGORIA_PADRAO);
+    setQtdMinima('');
+    setErro('');
+  };
+
+  const handleCloseLimpo = () => {
+    limparFormulario();
+    onClose();
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErro('');
 
-    // Critério 2: Validação de campo obrigatório
-    if (!qtdMinima || qtdMinima.trim() === '') {
-      setErro('O CAMPO QUANTIDADE MÍNIMA É OBRIGATÓRIO')
-      return
+    const erroValidacao = validarFormulario({ nome, preco, qtdMinima });
+    if (erroValidacao) {
+      setErro(erroValidacao);
+      return;
     }
 
-    const qtdMinimaNum = parseFloat(qtdMinima)
-
-    // Critério 3: Validação de quantidade menor ou igual a zero
-    if (qtdMinimaNum <= 0 || isNaN(qtdMinimaNum)) {
-      setErro('REJEITADO: INSIRA UM VALOR DE QUANTIDADE MÍNIMA VÁLIDO E MAIOR QUE ZERO')
-      return
-    }
-
-    // Estrutura o objeto que representa o novo item
     const dadosNovoItem: NovoItemPayload = {
-      nome: nome.trim() || 'Item sem nome',
-      preco: parseFloat(preco) || 0,
-      categoria: categoria,
-      qtdAtual: 0, // Regra do fluxo: todo item começa com saldo zerado
-      qtdMinima: qtdMinimaNum
-    }
+      nome: nome.trim(),
+      preco: parseFloat(preco),
+      categoria,
+      qtdAtual: 0,
+      qtdMinima: parseFloat(qtdMinima),
+    };
 
-    // Dispara a função enviada pelo componente pai para validar duplicados e salvar
     const sucesso = await onSave(dadosNovoItem);
 
-    // Se houver algum erro de duplicidade retornado do pai, o modal exibe o alerta
     if (!sucesso) {
-      setErro('ITEM JÁ EXISTENTE! IMPEDIDO DUPLICIDADE. POR FAVOR, EDITE O ITEM EXISTENTE.')
-      return
+      setErro(ERROS.ITEM_DUPLICADO);
+      return;
     }
 
-    // Caso tudo dê certo, limpa o formulário e fecha o modal
-    handleCloseLimpo()
-    return
-  }
+    handleCloseLimpo();
+  };
 
-  const handleCloseLimpo = () => {
-    setNome('')
-    setPreco('')
-    // CORREÇÃO 1: Sincronizado também no reset do modal
-    setCategoria('Bebidas')
-    setQtdMinima('')
-    setErro('')
-    onClose()
-  }
+  const handleQtdMinimaChange = (valor: string) => {
+    if (valor === '') {
+      setQtdMinima('');
+      return;
+    }
+
+    if (parseFloat(valor) > 0 || valor === '0' || valor.endsWith('.')) {
+      setQtdMinima(valor);
+      setErro('');
+    }
+  };
 
   return (
-    // Fundo escurecido (Backdrop Blur) ideal para focar a atenção em aplicativos desktop
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs select-none">
-      {/* Container Central do Modal */}
       <div className="bg-white w-[420px] rounded-xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh] animate-fadeIn">
         {/* Cabeçalho */}
         <div className="p-5 flex items-center justify-between border-b border-gray-100">
           <h2 className="text-sm font-bold text-gray-800">Cadastrar Item</h2>
-          {/* Botão redondo de fechar 'X' */}
           <button
             type="button"
             onClick={handleCloseLimpo}
@@ -97,7 +161,12 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
         </div>
 
         {/* Corpo do Formulário */}
-        <form onSubmit={handleSubmit} className="p-5 flex-1 overflow-y-auto space-y-4">
+        <form
+          id="form-cadastro-item"
+          onSubmit={handleSubmit}
+          noValidate
+          className="p-5 flex-1 overflow-y-auto space-y-4"
+        >
           {/* Input: Nome */}
           <div className="space-y-1">
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide">Nome do item</label>
@@ -107,7 +176,6 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
               value={nome}
               onChange={(e) => setNome(e.target.value)}
               className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
-              required
             />
           </div>
 
@@ -121,7 +189,6 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
               value={preco}
               onChange={(e) => setPreco(e.target.value)}
               className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
-              required
             />
           </div>
 
@@ -130,16 +197,16 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide">
               Categoria
             </label>
-            {/* CORREÇÃO 2: Substituído pelas categorias exatas da imagem do protótipo */}
             <select
               value={categoria}
               onChange={(e) => setCategoria(e.target.value)}
               className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all cursor-pointer"
             >
-              <option value="Bebidas">Bebidas</option>
-              <option value="Carnes">Carnes</option>
-              <option value="Vegetais">Vegetais</option>
-              <option value="Alimentos Não Perecíveis">Alimentos Não Perecíveis</option>
+              {CATEGORIAS.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -148,26 +215,13 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide">
               Quantidade mínima
             </label>
-            {/* CORREÇÃO 3: Removido o min="1" e step="1" rígidos. Mudou para step="any" para aceitar KG (ex: 0.5kg ou 10.5kg) */}
+            {/* step="any" para aceitar KG (ex: 0.5kg ou 10.5kg) */}
             <input
               type="number"
               step="any"
               placeholder="Ex: 15 ou 10.5"
               value={qtdMinima}
-              onChange={(e) => {
-                const valor = e.target.value
-
-                if (valor === '') {
-                  setQtdMinima('')
-                  return
-                }
-
-                // Aceita qualquer número positivo (incluindo decimais como 0.5)
-                if (parseFloat(valor) > 0 || valor === '0' || valor.endsWith('.')) {
-                  setQtdMinima(valor)
-                  setErro('')
-                }
-              }}
+              onChange={(e) => handleQtdMinimaChange(e.target.value)}
               className={`w-full px-3 py-2 bg-gray-50/50 border rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:bg-white transition-all ${
                 erro ? 'border-red-300 focus:ring-red-500' : 'border-gray-200 focus:ring-[#5b9e31]'
               }`}
@@ -192,10 +246,10 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
           >
             Cancelar
           </button>
-          {/* CORREÇÃO 4: Atualizada a cor do botão para o verde padrão do projeto #5b9e31 */}
+          {/* Botão associado ao form via atributo "form" (fica fora da tag <form>) */}
           <button
-            type="button"
-            onClick={handleSubmit}
+            type="submit"
+            form="form-cadastro-item"
             className="bg-[#5b9e31] hover:bg-[#4a8527] text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xs transition-colors cursor-pointer"
           >
             Salvar Alteração
@@ -203,5 +257,5 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
         </div>
       </div>
     </div>
-  )
+  );
 }
