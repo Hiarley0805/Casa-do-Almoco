@@ -1,3 +1,4 @@
+
 # Relatório Técnico: Migração de Persistência (JSON para SQLite) e Resolução de Conflitos no Merge
 
 **Projeto:** Casa do Almoço (PI1 - Projeto Integrado 1)  

@@ -58,6 +58,13 @@ export function initDatabase(): Database.Database {
     BEGIN
         UPDATE itens SET atualizado_em = CURRENT_TIMESTAMP WHERE id = NEW.id;
     END;
+
+    CREATE TABLE IF NOT EXISTS user (
+      id_user INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome VARCHAR(255) NOT NULL,
+      login VARCHAR(100) NOT NULL UNIQUE,
+      senha VARCHAR(255) NOT NULL
+    );
   `)
 
   /*
