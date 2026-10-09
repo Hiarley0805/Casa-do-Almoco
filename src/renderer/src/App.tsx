@@ -4,11 +4,11 @@ import { createHashRouter, RouterProvider } from 'react-router-dom';
 import AppLayout from './layouts/AppLayout';
 import Estoque from './views/Estoque';
 import Dashboard from './views/Dashboard';
+import Usuarios from './views/Usuarios';
 
 // Telas temporárias simples apenas para teste visual de navegação
 const Historico = () => <div className="p-8"><h2 className="text-xl font-bold">Histórico de Estoque</h2></div>;
 const Financeiro = () => <div className="p-8"><h2 className="text-xl font-bold">Histórico Financeiro</h2></div>;
-const Usuarios = () => <div className="p-8"><h2 className="text-xl font-bold">Gerenciamento de Usuários</h2></div>;
 
 // Configuração das rotas usando o HASH router para Electron
 const router = createHashRouter([
