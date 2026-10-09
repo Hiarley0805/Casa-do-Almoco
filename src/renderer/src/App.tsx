@@ -3,9 +3,9 @@ import { createHashRouter, RouterProvider } from 'react-router-dom';
 // Importação das estruturas e telas
 import AppLayout from './layouts/AppLayout';
 import Estoque from './views/Estoque';
+import Dashboard from './views/Dashboard';
 
 // Telas temporárias simples apenas para teste visual de navegação
-const Dashboard = () => <div className="p-8"><h2 className="text-xl font-bold">Painel de Dashboard</h2></div>;
 const Historico = () => <div className="p-8"><h2 className="text-xl font-bold">Histórico de Estoque</h2></div>;
 const Financeiro = () => <div className="p-8"><h2 className="text-xl font-bold">Histórico Financeiro</h2></div>;
 const Usuarios = () => <div className="p-8"><h2 className="text-xl font-bold">Gerenciamento de Usuários</h2></div>;
