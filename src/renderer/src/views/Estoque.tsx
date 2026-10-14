@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import type { ItemData } from '../../../preload/index.d';
 import CadastroItemModal from '../components/CadastroItemModal';
 import DetalhesItemModal from '../components/DetalhesItemModal';
+import PesquisaEstoque from '../validators/pesquisaEstoque';
 
 export default function Estoque() {
   // --- ESTADOS DA TELA ---
@@ -39,19 +40,7 @@ export default function Estoque() {
   }, [pesquisa, categoriaFiltro]);
 
   // --- FILTRO TRATADO E TOTALMENTE SEGURO ---
-  const itensFiltrados = itens.filter((item) => {
-    const bateuPesquisa = item.nome.toLowerCase().includes(pesquisa.toLowerCase());
-    
-    // Normaliza os textos para evitar que erros de maiúsculas/minúsculas ou espaços quebrem o filtro
-    const filtroNormalizado = categoriaFiltro.trim().toLowerCase();
-    const categoriaItemNormalizada = item.categoria ? item.categoria.trim().toLowerCase() : '';
-
-    const bateuCategoria = 
-      filtroNormalizado === 'todas as categorias' || 
-      categoriaItemNormalizada === filtroNormalizado;
-
-    return bateuPesquisa && bateuCategoria;
-  });
+  const itensFiltrados = PesquisaEstoque.filtrar(itens, pesquisa, categoriaFiltro);
 
   // --- CÁLCULOS DINÂMICOS DA PAGINAÇÃO ---
   const totalItens = itensFiltrados.length;
