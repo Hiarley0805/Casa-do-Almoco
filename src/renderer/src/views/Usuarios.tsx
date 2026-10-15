@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import CadastroUsuarioModal, { NovoUsuarioPayload } from '../components/CadastroUsuarioModal';
 import DetalhesUsuarioModal from '../components/DetalhesUsuarioModal';
+import { validarDuplicidade } from '../validator/validacaoUsuario';
 
 // Interface unificada e segura para evitar conflitos de propriedades na tabela e nos modais
 export interface UsuarioData {
@@ -45,7 +46,17 @@ export default function Usuarios() {
 
   // --- LÓGICA DE PERSISTÊNCIA TOTALMENTE DESTRANCADA PARA TESTES ---
   const handleCadastrarUsuario = async (dadosNovoUsuario: NovoUsuarioPayload): Promise<boolean> => {
-    try {
+      
+  const verificacao = validarDuplicidade(usuarios, {
+    nome: dadosNovoUsuario.nome,
+    email: (dadosNovoUsuario as { email?: string }).email
+  });
+  if (verificacao.duplicado) {
+    window.alert(verificacao.mensagem);
+    return false; // o modal permanece aberto para o usuário corrigir
+  }
+    
+  try {
       if (window.api?.criarUsuario) {
         await window.api.criarUsuario(dadosNovoUsuario);
         await carregarUsuarios();
