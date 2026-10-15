@@ -214,11 +214,11 @@ export default function Estoque() {
                     <td className="px-4 text-gray-500 whitespace-nowrap">{item.categoria}</td>
                     <td className="px-4 whitespace-nowrap">
                       <span className={item.qtdAtual <= item.qtdMinima ? 'text-red-600 font-bold bg-red-50 px-2 py-1 rounded' : 'text-gray-700'}>
-                        {item.qtdAtual} {item.categoria === 'Carnes' || item.categoria === 'Vegetais' ? 'kg' : 'sacos'}
+                        {item.qtdAtual} {item.categoria === 'Carnes' || item.categoria === 'Vegetais' ? 'kg' : item.categoria === 'Bebidas' ? 'unid.' : 'sacos'}
                       </span>
                     </td>
                     <td className="px-4 text-gray-400 whitespace-nowrap">
-                      {item.qtdMinima} {item.categoria === 'Carnes' || item.categoria === 'Vegetais' ? 'kg' : 'sacos'}
+                      {item.qtdMinima} {item.categoria === 'Carnes' || item.categoria === 'Vegetais' ? 'kg' : item.categoria === 'Bebidas' ? 'unid.' : 'sacos'}
                     </td>
                   </tr>
                 ))
