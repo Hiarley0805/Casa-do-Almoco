@@ -4,6 +4,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { initDatabase } from './database'
 import { ControladorDeItem } from '../controllers/ControladorDeItem'
+import { ControladorDeUsuario } from '../controllers/ControladorDeUsuario'
 import { startServer, stopServer } from '../server/server'
 
 function createWindow(): void {
@@ -90,6 +91,20 @@ app.whenReady().then(async () => {
   ipcMain.handle('itens:buscar-id', (_, id) => {
     return ControladorDeItem.buscarPorId(id)
   })
+
+    // IPC Handlers para usuários
+  ipcMain.handle('usuarios:listar', () => ControladorDeUsuario.listarUsuarios())
+  ipcMain.handle('usuarios:primeiro-acesso', () => ControladorDeUsuario.precisaPrimeiroAcesso())
+  ipcMain.handle('usuarios:criar-primeiro', (_, dados) =>
+    ControladorDeUsuario.criarPrimeiroUsuario(dados)
+  )
+  ipcMain.handle('usuarios:criar', (_, dados) => ControladorDeUsuario.criarUsuario(dados))
+  ipcMain.handle('usuarios:autenticar', (_, { email, senha }) =>
+    ControladorDeUsuario.autenticar(email, senha)
+  )
+  ipcMain.handle('usuarios:atualizar-credenciais', (_, { id, dados }) =>
+    ControladorDeUsuario.atualizarCredenciais(id, dados)
+  )
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))

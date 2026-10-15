@@ -21,6 +21,28 @@ export interface NovoItemInput {
   qtdAtual?: number
 }
 
+export type PerfilUsuario = 'Dono' | 'Funcionário'
+
+export interface UsuarioData {
+  id: number
+  nome: string
+  email: string
+  perfil: PerfilUsuario
+}
+
+export interface NovoUsuarioInput {
+  nome: string
+  email: string
+  senha: string
+  perfil: PerfilUsuario
+}
+
+export interface PrimeiroUsuarioInput {
+  nome: string
+  email: string
+  senha: string
+}
+
 export interface CustomApi {
   listarItens: () => Promise<ItemData[]>
   criarItem: (dados: NovoItemInput) => Promise<ItemData>
@@ -29,6 +51,15 @@ export interface CustomApi {
   buscarItemPorId: (id: number) => Promise<ItemData | null>
   registrarEntrada: (id: number, quantidade: number) => Promise<ItemData>
   registrarSaida: (id: number, quantidade: number) => Promise<ItemData>
+  listarUsuarios: () => Promise<UsuarioData[]>
+  precisaPrimeiroAcesso: () => Promise<boolean>
+  criarPrimeiroUsuario: (dados: PrimeiroUsuarioInput) => Promise<UsuarioData>
+  criarUsuario: (dados: NovoUsuarioInput) => Promise<UsuarioData>
+  autenticarUsuario: (email: string, senha: string) => Promise<UsuarioData>
+  atualizarCredenciais: (
+    id: number,
+    dados: { email?: string; senha?: string }
+  ) => Promise<UsuarioData>
 }
 
 declare global {
