@@ -33,6 +33,10 @@ function arredondarQtd(valor: number, casas = 3): number {
   return Math.round(valor * fator) / fator
 }
 
+function categoriaAceitaDecimal(categoria: string): boolean {
+  return categoria === 'Carnes' || categoria === 'Vegetais';
+}
+
 export const ControladorDeItem = {
   listarItens(): ItemModel[] {
     const db = getDatabase()
@@ -122,7 +126,15 @@ export const ControladorDeItem = {
     if (preco < 0 || isNaN(preco)) {
       throw new Error('O preço não pode ser negativo.')
     }
+    if (!categoriaAceitaDecimal(categoria.trim()) && !Number.isInteger(qtdMinima)) {
+      throw new Error('Essa categoria não aceita quantidade decimal. Use um número inteiro.')
+    }
 
+    if (qtdAtual !== undefined && qtdAtual !== 0) {
+      if (!categoriaAceitaDecimal(categoria.trim()) && !Number.isInteger(qtdAtual)) {
+        throw new Error('Essa categoria não aceita quantidade decimal. Use um número inteiro.')
+      }
+    }
     if (this.jaExiste(nome.trim(), categoria.trim())) {
       throw new Error(`ITEM JÁ EXISTENTE! IMPEDIDO DUPLICIDADE. POR FAVOR, EDITE O ITEM EXISTENTE.`)
     }
@@ -168,6 +180,10 @@ export const ControladorDeItem = {
     if (!item) {
       throw new Error('Item não encontrado.')
     }
+    
+    if (!categoriaAceitaDecimal(item.categoria) && !Number.isInteger(qtd)) {
+      throw new Error('Essa categoria não aceita quantidade decimal. Use um número inteiro.')
+    }
 
     const novoTotal = arredondarQtd(item.qtdAtual + qtd)
     return this.atualizarQuantidade(id, novoTotal)
@@ -182,6 +198,10 @@ export const ControladorDeItem = {
     const item = this.buscarPorId(id)
     if (!item) {
       throw new Error('Item não encontrado.')
+    }
+
+    if (!categoriaAceitaDecimal(item.categoria) && !Number.isInteger(qtd)) {
+      throw new Error('Essa categoria não aceita quantidade decimal. Use um número inteiro.')
     }
 
     const novoTotal = arredondarQtd(item.qtdAtual - qtd)

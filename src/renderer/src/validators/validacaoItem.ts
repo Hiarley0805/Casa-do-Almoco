@@ -7,6 +7,7 @@ export const ERROS = {
   PRECO_INVALIDO: 'O CAMPO PREÇO É OBRIGATÓRIO E DEVE SER MAIOR QUE ZERO',
   QTD_MINIMA_OBRIGATORIA: 'O CAMPO QUANTIDADE MÍNIMA É OBRIGATÓRIO',
   QTD_MINIMA_INVALIDA: 'REJEITADO: INSIRA UM VALOR DE QUANTIDADE MÍNIMA VÁLIDO E MAIOR QUE ZERO',
+  QTD_NAO_INTEIRA: 'ESSA CATEGORIA NÃO ACEITA QUANTIDADE DECIMAL. USE UM NÚMERO INTEIRO.',
   ITEM_DUPLICADO: 'ITEM JÁ EXISTENTE! IMPEDIDO DUPLICIDADE. POR FAVOR, EDITE O ITEM EXISTENTE.',
 } as const;
 
@@ -54,4 +55,27 @@ export function validarFormulario(campos: CamposFormulario): string | null {
     validarPreco(campos.preco) ??
     validarQtdMinima(campos.qtdMinima)
   );
+}
+
+// Categorias que aceitam valores decimais (medidas em kg).
+// As demais (Bebidas, Alimentos Não Perecíveis) só aceitam inteiros.
+export function categoriaAceitaDecimal(categoria: string): boolean {
+  return categoria === 'Carnes' || categoria === 'Vegetais';
+}
+
+// Valida quantidade conforme a categoria:
+// - Se aceita decimal, exige > 0
+// - Se não aceita, exige número inteiro >= 1
+export function validarQtdPorCategoria(
+  qtd: string,
+  categoria: string
+): string | null {
+  const num = parseFloat(qtd);
+  if (isNaN(num) || num <= 0) {
+    return ERROS.QTD_MINIMA_INVALIDA;
+  }
+  if (!categoriaAceitaDecimal(categoria) && !Number.isInteger(num)) {
+    return ERROS.QTD_NAO_INTEIRA;
+  }
+  return null;
 }
