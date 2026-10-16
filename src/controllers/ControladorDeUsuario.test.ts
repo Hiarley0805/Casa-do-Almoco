@@ -21,7 +21,156 @@ vi.mock('../main/database', async () => {
 
 const dono = { nome: 'Maria Silva', email: 'maria@empresa.com', senha: '1234' }
 
-describe('Usuários - primeiro acesso', () => {
+// ═════════════════════════════════════════════════════════════
+// US3 — Cadastro de usuários locais
+// "Quero cadastrar usuários locais para acessar o sistema"
+// ═════════════════════════════════════════════════════════════
+
+describe('US3 - Cadastro de usuários', () => {
+  beforeEach(() => {
+    getDatabase().exec('DELETE FROM user')
+  })
+
+  // ───────────────────────────────────────────────────────────
+  // CA1 - Dado um novo usuário com nome e senha preenchidos,
+  //       quando for salvo, então o usuário deve ser criado e
+  //       listado entre os usuários do sistema
+  // ───────────────────────────────────────────────────────────
+
+  it('CA1 - usuário criado é listado entre os usuários do sistema', () => {
+    ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
+
+    const lista = ControladorDeUsuario.listarUsuarios()
+    expect(lista).toHaveLength(1)
+    expect(lista[0].nome).toBe('Maria Silva')
+    expect(lista[0].email).toBe('maria@empresa.com')
+    expect(lista[0].perfil).toBe('Dono')
+  })
+
+  it('CA1 - senha é gravada com hash e nunca é devolvida na listagem', () => {
+    ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
+
+    const linha = getDatabase().prepare('SELECT senha FROM user').get() as { senha: string }
+    expect(linha.senha).not.toBe(dono.senha)
+    expect(linha.senha.startsWith('scrypt$')).toBe(true)
+
+    const lista = ControladorDeUsuario.listarUsuarios()
+    expect(lista[0]).not.toHaveProperty('senha')
+  })
+
+  // ───────────────────────────────────────────────────────────
+  // CA2 - Dado um usuário já existente no sistema, quando
+  //       alguém tentar criar outro usuário com o mesmo login,
+  //       então o sistema deve rejeitar e informar que o login
+  //       já está em uso.
+  //       (No projeto, o login é o e-mail.)
+  // ───────────────────────────────────────────────────────────
+
+  it('CA2 - login (e-mail) duplicado é rejeitado com mensagem de login em uso', () => {
+    ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
+
+    expect(() =>
+      ControladorDeUsuario.criarUsuario({
+        nome: 'Outra Pessoa',
+        email: 'MARIA@empresa.com',
+        senha: '1234',
+        perfil: 'Funcionário'
+      })
+    ).toThrow('já está em uso')
+  })
+
+  it('CA2 - nome duplicado também é rejeitado', () => {
+    ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
+
+    expect(() =>
+      ControladorDeUsuario.criarUsuario({
+        nome: 'maria silva',
+        email: 'outra@empresa.com',
+        senha: '1234',
+        perfil: 'Funcionário'
+      })
+    ).toThrow('este nome')
+  })
+
+  // ───────────────────────────────────────────────────────────
+  // CA3 - Dado um dos campos obrigatórios (nome ou senha) vazio,
+  //       quando tentar salvar, então o sistema deve impedir a
+  //       criação e indicar qual campo está faltando
+  // ───────────────────────────────────────────────────────────
+
+  it('CA3 - nome vazio é rejeitado com mensagem indicando o campo', () => {
+    expect(() =>
+      ControladorDeUsuario.criarUsuario({ ...dono, nome: '', perfil: 'Dono' })
+    ).toThrow('nome é obrigatório')
+  })
+
+  it('CA3 - senha vazia é rejeitada com mensagem indicando o campo', () => {
+    expect(() =>
+      ControladorDeUsuario.criarUsuario({ ...dono, senha: '', perfil: 'Dono' })
+    ).toThrow('senha é obrigatória')
+  })
+
+  it('CA3 - e-mail vazio também é rejeitado (campo obrigatório no projeto)', () => {
+    expect(() =>
+      ControladorDeUsuario.criarUsuario({ ...dono, email: '', perfil: 'Dono' })
+    ).toThrow('e-mail é obrigatório')
+  })
+
+  // ───────────────────────────────────────────────────────────
+  // CA4 - Dado uma senha com menos de um número mínimo de
+  //       caracteres definido, quando tentar salvar, então o
+  //       sistema deve rejeitar e informar o requisito mínimo
+  // ───────────────────────────────────────────────────────────
+
+  it('CA4 - senha com menos de 4 caracteres é rejeitada com o mínimo informado', () => {
+    expect(() =>
+      ControladorDeUsuario.criarUsuario({ ...dono, senha: '123', perfil: 'Dono' })
+    ).toThrow('no mínimo 4 caracteres')
+  })
+
+  // ───────────────────────────────────────────────────────────
+  // Bordas e normalizações (não são CAs, são defesas)
+  // ───────────────────────────────────────────────────────────
+
+  it('e-mail é salvo em minúsculas e sem espaços', () => {
+    const usuario = ControladorDeUsuario.criarUsuario({
+      ...dono,
+      email: '  Maria@Empresa.COM ',
+      perfil: 'Dono'
+    })
+    expect(usuario.email).toBe('maria@empresa.com')
+  })
+
+  it('rejeita perfil inválido', () => {
+    expect(() =>
+      ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Admin' as never })
+    ).toThrow('Perfil inválido')
+  })
+
+  it('rejeita e-mail com formato inválido', () => {
+    expect(() =>
+      ControladorDeUsuario.criarUsuario({ ...dono, email: 'sem-arroba', perfil: 'Dono' })
+    ).toThrow('e-mail válido')
+  })
+
+  it('rejeita dados que não são texto (IPC não valida tipos)', () => {
+    expect(() =>
+      ControladorDeUsuario.criarUsuario({
+        nome: 123,
+        email: {},
+        senha: null,
+        perfil: 'Dono'
+      } as never)
+    ).toThrow()
+  })
+})
+
+// ═════════════════════════════════════════════════════════════
+// US3 — Primeiro acesso (extensão)
+// Sem isso, o sistema fica trancado sem usuário inicial.
+// ═════════════════════════════════════════════════════════════
+
+describe('US3 - Primeiro acesso', () => {
   beforeEach(() => {
     getDatabase().exec('DELETE FROM user')
   })
@@ -56,87 +205,12 @@ describe('Usuários - primeiro acesso', () => {
   })
 })
 
-describe('Usuários - cadastro', () => {
-  beforeEach(() => {
-    getDatabase().exec('DELETE FROM user')
-  })
+// ═════════════════════════════════════════════════════════════
+// US3 — Autenticação e credenciais (extensão)
+// Login e edição de credenciais.
+// ═════════════════════════════════════════════════════════════
 
-  it('senha é gravada com hash e a listagem não devolve senha', () => {
-    ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
-
-    const linha = getDatabase().prepare('SELECT senha FROM user').get() as { senha: string }
-    expect(linha.senha).not.toBe(dono.senha)
-    expect(linha.senha.startsWith('scrypt$')).toBe(true)
-
-    const lista = ControladorDeUsuario.listarUsuarios()
-    expect(lista).toHaveLength(1)
-    expect(lista[0]).not.toHaveProperty('senha')
-  })
-
-  it('e-mail é salvo em minúsculas', () => {
-    const usuario = ControladorDeUsuario.criarUsuario({
-      ...dono,
-      email: '  Maria@Empresa.COM ',
-      perfil: 'Dono'
-    })
-    expect(usuario.email).toBe('maria@empresa.com')
-  })
-
-  it('rejeita nome duplicado, ignorando maiúsculas', () => {
-    ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
-    expect(() =>
-      ControladorDeUsuario.criarUsuario({
-        nome: 'maria silva',
-        email: 'outra@empresa.com',
-        senha: '1234',
-        perfil: 'Funcionário'
-      })
-    ).toThrow('este nome')
-  })
-
-  it('rejeita e-mail duplicado, ignorando maiúsculas', () => {
-    ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
-    expect(() =>
-      ControladorDeUsuario.criarUsuario({
-        nome: 'Outra Pessoa',
-        email: 'MARIA@empresa.com',
-        senha: '1234',
-        perfil: 'Funcionário'
-      })
-    ).toThrow('este e-mail')
-  })
-
-  it('rejeita perfil inválido', () => {
-    expect(() =>
-      ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Admin' as never })
-    ).toThrow('Perfil inválido')
-  })
-
-  it('rejeita e-mail inválido', () => {
-    expect(() =>
-      ControladorDeUsuario.criarUsuario({ ...dono, email: 'sem-arroba', perfil: 'Dono' })
-    ).toThrow('e-mail válido')
-  })
-
-  it('rejeita senha curta', () => {
-    expect(() =>
-      ControladorDeUsuario.criarUsuario({ ...dono, senha: '123', perfil: 'Dono' })
-    ).toThrow('no mínimo 4 caracteres')
-  })
-
-  it('rejeita dados que não são texto (IPC não valida tipos)', () => {
-    expect(() =>
-      ControladorDeUsuario.criarUsuario({
-        nome: 123,
-        email: {},
-        senha: null,
-        perfil: 'Dono'
-      } as never)
-    ).toThrow()
-  })
-})
-
-describe('Usuários - autenticação e credenciais', () => {
+describe('US3 - Autenticação e credenciais', () => {
   beforeEach(() => {
     getDatabase().exec('DELETE FROM user')
   })
@@ -181,7 +255,7 @@ describe('Usuários - autenticação e credenciais', () => {
     })
     expect(() =>
       ControladorDeUsuario.atualizarCredenciais(outro.id, { email: 'maria@empresa.com' })
-    ).toThrow('este e-mail')
+    ).toThrow('já está em uso')
   })
 
   it('atualizar usuário inexistente falha', () => {

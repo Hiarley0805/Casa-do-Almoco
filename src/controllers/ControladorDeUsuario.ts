@@ -71,12 +71,18 @@ function contarUsuarios(): number {
 }
 
 function validarEmail(email: string): void {
+  if (!email) {
+    throw new Error('O e-mail é obrigatório.')
+  }
   if (!EMAIL_REGEX.test(email)) {
     throw new Error('Informe um e-mail válido.')
   }
 }
 
 function validarSenha(senha: string): void {
+  if (!senha) {
+    throw new Error('A senha é obrigatória.')
+  }
   if (senha.length < SENHA_MINIMA) {
     throw new Error(`A senha deve ter no mínimo ${SENHA_MINIMA} caracteres.`)
   }
@@ -87,7 +93,7 @@ function verificarEmailLivre(email: string, ignorarId?: number): void {
     | { id_user: number }
     | undefined
   if (existente && existente.id_user !== ignorarId) {
-    throw new Error('Já existe um usuário com este e-mail.')
+    throw new Error('Este e-mail (login) já está em uso.')
   }
 }
 

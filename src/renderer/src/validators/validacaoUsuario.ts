@@ -50,7 +50,7 @@ export function validarDuplicidade(
   let mensagem = ''
   if (lista.length === 2) mensagem = 'Já existe um usuário com este nome e este e-mail.'
   else if (lista[0] === 'nome') mensagem = 'Já existe um usuário com este nome.'
-  else if (lista[0] === 'email') mensagem = 'Já existe um usuário com este e-mail.'
+  else if (lista[0] === 'email') mensagem = 'Este e-mail (login) já está em uso.'
 
   return { duplicado: lista.length > 0, campos: lista, mensagem }
 }
