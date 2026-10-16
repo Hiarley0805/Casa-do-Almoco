@@ -158,3 +158,65 @@ describe('US2 - Movimentação de estoque', () => {
     expect(ControladorDeItem.buscarPorId(id)?.qtdAtual).toBe(12)
   })
 })
+
+describe('Validação de quantidade por categoria', () => {
+  beforeEach(() => {
+    getDatabase().exec('DELETE FROM itens')
+  })
+
+  it('bebida rejeita quantidade mínima decimal no cadastro', () => {
+    expect(() =>
+      ControladorDeItem.criarItem({
+        nome: 'Coca-Cola Lata',
+        categoria: 'Bebidas',
+        preco: 5,
+        qtdMinima: 2.5
+      })
+    ).toThrow('não aceita quantidade decimal')
+  })
+
+  it('alimento não perecível rejeita quantidade mínima decimal no cadastro', () => {
+    expect(() =>
+      ControladorDeItem.criarItem({
+        nome: 'Feijão Preto',
+        categoria: 'Alimentos Não Perecíveis',
+        preco: 9,
+        qtdMinima: 1.5
+      })
+    ).toThrow('não aceita quantidade decimal')
+  })
+
+  it('carne aceita quantidade mínima decimal no cadastro', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Picanha Bovina',
+      categoria: 'Carnes',
+      preco: 89,
+      qtdMinima: 2.5
+    })
+    expect(item.qtdMinima).toBe(2.5)
+  })
+
+  it('bebida rejeita saída com decimal', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Suco de Laranja',
+      categoria: 'Bebidas',
+      preco: 7,
+      qtdMinima: 10,
+      qtdAtual: 20
+    })
+    expect(() => ControladorDeItem.registrarSaida(item.id, 2.5))
+      .toThrow('não aceita quantidade decimal')
+  })
+
+  it('carne aceita entrada com decimal', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Costela Bovina',
+      categoria: 'Carnes',
+      preco: 45,
+      qtdMinima: 1,
+      qtdAtual: 5
+    })
+    const resultado = ControladorDeItem.registrarEntrada(item.id, 1.5)
+    expect(resultado.qtdAtual).toBe(6.5)
+  })
+})

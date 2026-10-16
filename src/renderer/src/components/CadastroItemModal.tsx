@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ERROS, validarFormulario } from '../validators/validacaoItem';
+import { ERROS, validarFormulario, validarQtdPorCategoria, categoriaAceitaDecimal } from '../validators/validacaoItem';
 
 interface NovoItemPayload {
   nome: string;
@@ -50,6 +50,12 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
     const erroValidacao = validarFormulario({ nome, preco, qtdMinima });
     if (erroValidacao) {
       setErro(erroValidacao);
+      return;
+    }
+
+    const erroQtd = validarQtdPorCategoria(qtdMinima, categoria);
+    if (erroQtd) {
+      setErro(erroQtd);
       return;
     }
 
@@ -144,9 +150,9 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
             {/* step="any" para aceitar KG (ex: 0.5kg ou 10.5kg) */}
             <input
               type="number"
-              step="any"
-              min="0"
-              placeholder="Ex: 15 ou 10.5"
+              step={categoriaAceitaDecimal(categoria) ? 'any' : '1'}
+              min={categoriaAceitaDecimal(categoria) ? '0' : '1'}
+              placeholder={categoriaAceitaDecimal(categoria) ? 'Ex: 15 ou 10.5' : 'Ex: 15'}
               value={qtdMinima}
               onChange={(e) => setQtdMinima(e.target.value)}
               className={`w-full px-3 py-2 bg-gray-50/50 border rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:bg-white transition-all ${
