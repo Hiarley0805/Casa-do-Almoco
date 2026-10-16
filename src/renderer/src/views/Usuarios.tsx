@@ -1,16 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import CadastroUsuarioModal, { NovoUsuarioPayload } from '../components/CadastroUsuarioModal';
 import DetalhesUsuarioModal from '../components/DetalhesUsuarioModal';
-import { validarDuplicidade } from '../validator/validacaoUsuario';
-
-// Interface unificada e segura para evitar conflitos de propriedades na tabela e nos modais
-export interface UsuarioData {
-  id: number;
-  nome: string;
-  perfil: 'Dono' | 'Funcionário';
-  email?: string;
-  senha?: string;
-}
+import { validarDuplicidade } from '../validators/validacaoUsuario';
+import type { UsuarioData } from '../../../preload/index.d';
 
 export default function Usuarios() {
   // --- ESTADOS DA TELA ---
@@ -25,16 +17,8 @@ export default function Usuarios() {
   // Carrega a listagem do banco via IPC ou Fallback Local flexível para os testes
   const carregarUsuarios = useCallback(async () => {
     try {
-      if (window.api?.listarUsuarios) {
-        const dados = await window.api.listarUsuarios();
-        setUsuarios(dados);
-      } else {
-        // Mock inicial contendo a lista completa de propriedades para evitar erros de renderização
-        setUsuarios([
-          { id: 1, nome: 'Maria Silva', perfil: 'Dono', email: 'maria@empresa.com', senha: '123' },
-          { id: 2, nome: 'João Alves', perfil: 'Funcionário', email: 'joao@empresa.com', senha: '456' }
-        ]);
-      }
+      const dados = await window.api.listarUsuarios();
+      setUsuarios(dados);
     } catch (err) {
       console.error('Erro ao carregar usuários:', err);
     }
@@ -46,34 +30,19 @@ export default function Usuarios() {
 
   // --- LÓGICA DE PERSISTÊNCIA TOTALMENTE DESTRANCADA PARA TESTES ---
   const handleCadastrarUsuario = async (dadosNovoUsuario: NovoUsuarioPayload): Promise<boolean> => {
-      
-  const verificacao = validarDuplicidade(usuarios, {
-    nome: dadosNovoUsuario.nome,
-    email: (dadosNovoUsuario as { email?: string }).email
-  });
-  if (verificacao.duplicado) {
-    window.alert(verificacao.mensagem);
-    return false; // o modal permanece aberto para o usuário corrigir
-  }
-    
-  try {
-      if (window.api?.criarUsuario) {
-        await window.api.criarUsuario(dadosNovoUsuario);
-        await carregarUsuarios();
-        return true;
-      } else {
-        // Fallback local destrancado: Adiciona diretamente no estado sem travar ou acusar falsos duplicados
-        const novo: UsuarioData = { 
-          id: Date.now(), 
-          nome: dadosNovoUsuario.nome,
-          perfil: dadosNovoUsuario.perfil,
-          email: dadosNovoUsuario.nome.toLowerCase().replace(/\s+/g, '') + '@empresa.com', // fallback de email inferido
-          senha: dadosNovoUsuario.senha
-        };
-        
-        setUsuarios((usuariosAtuais) => [novo, ...usuariosAtuais]);
-        return true;
-      }
+    const verificacao = validarDuplicidade(usuarios, {
+      nome: dadosNovoUsuario.nome,
+      email: dadosNovoUsuario.email
+    });
+    if (verificacao.duplicado) {
+      window.alert(verificacao.mensagem);
+      return false;
+    }
+
+    try {
+      await window.api.criarUsuario(dadosNovoUsuario);
+      await carregarUsuarios();
+      return true;
     } catch (erro) {
       console.error('Erro ao cadastrar novo usuário:', erro);
       return false;
@@ -81,19 +50,12 @@ export default function Usuarios() {
   };
 
   const handleAtualizarCredenciais = async (
-    id: number, 
-    dadosAtualizados: { email: string; senha: string }
+    id: number,
+    dadosAtualizados: { email?: string; senha?: string }
   ): Promise<void> => {
     try {
-      if (window.api?.atualizarCredenciaisUsuario) {
-        await window.api.atualizarCredenciaisUsuario(id, dadosAtualizados);
-        await carregarUsuarios();
-      } else {
-        // Fallback local reativo para refletir alterações instantaneamente nos testes de tela
-        setUsuarios((prev) =>
-          prev.map((u) => (u.id === id ? { ...u, email: dadosAtualizados.email, senha: dadosAtualizados.senha } : u))
-        );
-      }
+      await window.api.atualizarCredenciais(id, dadosAtualizados);
+      await carregarUsuarios();
     } catch (erro) {
       console.error('Erro ao alterar credenciais:', erro);
       throw erro;

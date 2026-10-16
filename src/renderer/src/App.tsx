@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { createHashRouter, RouterProvider, Navigate } from 'react-router-dom';
 
 // Importação das estruturas e telas
@@ -17,7 +17,7 @@ let usuarioJaLogou = false;
 
 // Componente de Proteção: se o usuário não logou, manda ele de volta para a tela de login
 interface RotaProtegidaProps {
-  children: JSX.Element;
+  children: ReactNode;
 }
 function RotaProtegida({ children }: RotaProtegidaProps) {
   if (!usuarioJaLogou) {
