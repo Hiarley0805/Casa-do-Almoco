@@ -10,10 +10,12 @@ interface LoginProps {
 
 export default function Login({ onLoginSucesso }: LoginProps) {
   // --- VARIÁVEIS DE ESTADO (CREDENCIAIS E AUXILIARES) ---
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => localStorage.getItem('casa-do-almoco:email') ?? '');
   const [senha, setSenha] = useState('');
   const [verSenha, setVerSenha] = useState(false);
-  const [lembrarMim, setLembrarMim] = useState(false);
+  const [lembrarMim, setLembrarMim] = useState(
+    () => localStorage.getItem('casa-do-almoco:email') !== null
+  );
   const [erro, setErro] = useState('');
   const [isPrimeiroAcessoAberto, setIsPrimeiroAcessoAberto] = useState(false);
   const [precisaPrimeiroAcesso, setPrecisaPrimeiroAcesso] = useState(false);
@@ -36,8 +38,15 @@ export default function Login({ onLoginSucesso }: LoginProps) {
 
     try {
       await window.api.autenticarUsuario(email.trim(), senha.trim());
+
+      if (lembrarMim) {
+        localStorage.setItem('casa-do-almoco:email', email.trim());
+      } else {
+        localStorage.removeItem('casa-do-almoco:email');
+      }
+
       onLoginSucesso();
-    } catch (err) {
+    } catch (err) { 
       const mensagem = err instanceof Error ? err.message : 'Erro ao autenticar.';
       const match = mensagem.match(/Error: (.+)$/);
       setErro((match ? match[1] : mensagem).toUpperCase());
