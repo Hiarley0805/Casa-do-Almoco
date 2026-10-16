@@ -44,15 +44,16 @@ export default function Login({ onLoginSucesso }: LoginProps) {
     }
   };
 
-  const handlePrimeiroAcessoSalvo = async (dados: { nome: string; email: string; senha: string }): Promise<boolean> => {
+  const handlePrimeiroAcessoSalvo = async (dados: { nome: string; email: string; senha: string }): Promise<string | null> => {
     try {
       await window.api.criarPrimeiroUsuario(dados);
       setPrecisaPrimeiroAcesso(false);
       setEmail(dados.email);
-      return true;
+      return null;
     } catch (err) {
-      console.error(err);
-      return false;
+      const texto = err instanceof Error ? err.message : '';
+      const match = texto.match(/Error: (.+)$/);
+      return match ? match[1] : 'Erro ao criar usuário.';
     }
   };
   return (

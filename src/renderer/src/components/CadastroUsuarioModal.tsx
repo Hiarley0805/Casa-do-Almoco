@@ -11,7 +11,7 @@ export interface NovoUsuarioPayload {
 interface CadastroUsuarioModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (dados: NovoUsuarioPayload) => Promise<boolean> | boolean;
+  onSave: (dados: NovoUsuarioPayload) => Promise<string | null> | string | null;
   isPrimeiroAcesso?: boolean;
 }
 
@@ -40,10 +40,9 @@ export default function CadastroUsuarioModal({
     const emailLimpo = email.trim().toLowerCase();
     const senhaLimpa = senha.trim();
 
-    if (!nomeLimpo || !emailLimpo || !senhaLimpa) {
-      setErro('OS CAMPOS NOME, EMAIL E SENHA SÃO OBRIGATÓRIOS');
-      return;
-    }
+    if (!nomeLimpo) { setErro('O CAMPO NOME É OBRIGATÓRIO.'); return; }
+    if (!emailLimpo) { setErro('O CAMPO EMAIL É OBRIGATÓRIO.'); return; }
+    if (!senhaLimpa) { setErro('O CAMPO SENHA É OBRIGATÓRIO.'); return; }
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo)) {
       setErro('REJEITADO: INSIRA UM EMAIL VÁLIDO');
@@ -65,15 +64,13 @@ export default function CadastroUsuarioModal({
     };
 
     // Dispara a validação no componente pai (verificação de duplicidade no SQLite/Estado)
-    const sucesso = await onSave(dadosNovoUsuario);
+    const mensagemErro = await onSave(dadosNovoUsuario);
 
-    // Se houver duplicidade ou erro na persistência, o modal barra e exibe o alerta
-    if (!sucesso) {
-      setErro('USUÁRIO JÁ EXISTENTE! IMPEDIDA DUPLICIDADE. POR FAVOR, INSIRA OUTRO NOME.');
+    if (mensagemErro) {
+      setErro(mensagemErro.toUpperCase());
       return;
     }
 
-    // Caso tudo corra bem, reseta os estados locais e fecha a janela de forma limpa
     handleCloseLimpo();
   };
 

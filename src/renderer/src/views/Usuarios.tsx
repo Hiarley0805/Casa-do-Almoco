@@ -29,23 +29,23 @@ export default function Usuarios() {
   }, [carregarUsuarios]);
 
   // --- LÓGICA DE PERSISTÊNCIA TOTALMENTE DESTRANCADA PARA TESTES ---
-  const handleCadastrarUsuario = async (dadosNovoUsuario: NovoUsuarioPayload): Promise<boolean> => {
+  const handleCadastrarUsuario = async (dadosNovoUsuario: NovoUsuarioPayload): Promise<string | null> => {
     const verificacao = validarDuplicidade(usuarios, {
       nome: dadosNovoUsuario.nome,
       email: dadosNovoUsuario.email
     });
     if (verificacao.duplicado) {
-      window.alert(verificacao.mensagem);
-      return false;
+      return verificacao.mensagem || 'Já existe um usuário com este nome ou e-mail.';
     }
 
     try {
       await window.api.criarUsuario(dadosNovoUsuario);
       await carregarUsuarios();
-      return true;
+      return null;
     } catch (erro) {
-      console.error('Erro ao cadastrar novo usuário:', erro);
-      return false;
+      const texto = erro instanceof Error ? erro.message : '';
+      const match = texto.match(/Error: (.+)$/);
+      return match ? match[1] : 'Erro ao cadastrar usuário.';
     }
   };
 
