@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-vi.mock('../main/database', async () => {
+vi.mock('../../../main/database', async () => {
   const Database = (await import('better-sqlite3')).default
   const db = new Database(':memory:')
 
@@ -21,8 +21,8 @@ vi.mock('../main/database', async () => {
   return { getDatabase: () => db, initDatabase: () => db }
 })
 
-import { ControladorDeItem } from './ControladorDeItem'
-import { getDatabase } from '../main/database'
+import { ControladorDeItem } from '../ControladorDeItem'
+import { getDatabase } from '../../../main/database'
 
 describe('US1 - Cadastro de itens no estoque', () => {
   beforeEach(() => {

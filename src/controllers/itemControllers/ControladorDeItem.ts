@@ -1,32 +1,5 @@
-import { getDatabase } from '../main/database'
-import { ItemModel, NovoItemDTO, Item } from '../models/Item'
-
-interface ItemDbRow {
-  id: number
-  nome: string
-  categoria: string
-  preco: number
-  qtd_atual: number
-  qtd_minima: number
-  criado_em: string
-  atualizado_em: string
-}
-
-function mapRowToItem(row: ItemDbRow | undefined | null): ItemModel | null {
-  if (!row) return null
-  return {
-    id: row.id,
-    nome: row.nome,
-    categoria: row.categoria,
-    tipo: row.categoria, // alias de compatibilidade com versões antigas
-    preco: Number(row.preco),
-    qtdAtual: Number(row.qtd_atual),
-    qtd: Number(row.qtd_atual), // alias de compatibilidade
-    qtdMinima: Number(row.qtd_minima),
-    criadoEm: row.criado_em,
-    atualizadoEm: row.atualizado_em
-  }
-}
+import { ItemModel, NovoItemDTO, Item } from '../../models/Item'
+import { QueryItem } from '../../models/queryItems/queryItem'
 
 function arredondarQtd(valor: number, casas = 3): number {
   const fator = Math.pow(10, casas)
@@ -39,67 +12,26 @@ function categoriaAceitaDecimal(categoria: string): boolean {
 
 export const ControladorDeItem = {
   listarItens(): ItemModel[] {
-    const db = getDatabase()
-    const rows = db.prepare('SELECT * FROM itens ORDER BY id DESC').all() as ItemDbRow[]
-    return rows.map((r) => mapRowToItem(r)!)
+    return QueryItem.listarItens()
   },
 
   buscarPorId(id: number): ItemModel | null {
-    const db = getDatabase()
-    const row = db.prepare('SELECT * FROM itens WHERE id = ?').get(id) as ItemDbRow | undefined
-    return mapRowToItem(row)
+    return QueryItem.buscarPorId(id)
   },
 
   buscarPorNome(nome: string): ItemModel | null {
-    const db = getDatabase()
-    const row = db
-      .prepare('SELECT * FROM itens WHERE LOWER(TRIM(nome)) = LOWER(TRIM(?))')
-      .get(nome) as ItemDbRow | undefined
-    return mapRowToItem(row)
+    return QueryItem.buscarPorNome(nome)
   },
 
   jaExiste(
     nomeOuItem: string | { nome: string; categoria?: string; tipo?: string },
     categoria?: string
   ): boolean {
-    const db = getDatabase()
-    let nome: string
-    let cat: string | undefined = categoria
-
-    if (typeof nomeOuItem === 'object' && nomeOuItem !== null) {
-      nome = nomeOuItem.nome
-      cat = cat || nomeOuItem.categoria || nomeOuItem.tipo
-    } else {
-      nome = String(nomeOuItem)
-    }
-
-    if (cat) {
-      const row = db
-        .prepare(
-          'SELECT id FROM itens WHERE LOWER(TRIM(nome)) = LOWER(TRIM(?)) AND LOWER(TRIM(categoria)) = LOWER(TRIM(?))'
-        )
-        .get(nome, cat)
-      return !!row
-    }
-
-    const row = db
-      .prepare('SELECT id FROM itens WHERE LOWER(TRIM(nome)) = LOWER(TRIM(?))')
-      .get(nome)
-    return !!row
+    return QueryItem.jaExiste(nomeOuItem, categoria)
   },
 
   getItem(item: { nome: string; tipo?: string; categoria?: string }): ItemModel | null {
-    const cat = item.categoria || item.tipo
-    if (cat) {
-      const db = getDatabase()
-      const row = db
-        .prepare(
-          'SELECT * FROM itens WHERE LOWER(TRIM(nome)) = LOWER(TRIM(?)) AND LOWER(TRIM(categoria)) = LOWER(TRIM(?))'
-        )
-        .get(item.nome, cat) as ItemDbRow | undefined
-      return mapRowToItem(row)
-    }
-    return this.buscarPorNome(item.nome)
+    return QueryItem.getItem(item)
   },
 
   compareItem(
@@ -139,14 +71,13 @@ export const ControladorDeItem = {
       throw new Error(`ITEM JÁ EXISTENTE! IMPEDIDO DUPLICIDADE. POR FAVOR, EDITE O ITEM EXISTENTE.`)
     }
 
-    const db = getDatabase()
-    const stmt = db.prepare(`
-      INSERT INTO itens (nome, categoria, preco, qtd_atual, qtd_minima)
-      VALUES (?, ?, ?, ?, ?)
-    `)
-
-    const result = stmt.run(nome.trim(), categoria.trim(), preco || 0, qtdAtual || 0, qtdMinima)
-    const novoItem = this.buscarPorId(Number(result.lastInsertRowid))
+    const novoItem = QueryItem.inserirItem({
+      nome: nome.trim(),
+      categoria: categoria.trim(),
+      preco: preco || 0,
+      qtdAtual: qtdAtual || 0,
+      qtdMinima
+    })
     if (!novoItem) {
       throw new Error('Erro ao recuperar o item recém-criado.')
     }
@@ -163,10 +94,7 @@ export const ControladorDeItem = {
       throw new Error('Item não encontrado.')
     }
 
-    const db = getDatabase()
-    db.prepare('UPDATE itens SET qtd_atual = ? WHERE id = ?').run(novaQtd, id)
-
-    const itemAtualizado = this.buscarPorId(id)
+    const itemAtualizado = QueryItem.atualizarQuantidade(id, novaQtd)
     return itemAtualizado!
   },
 
@@ -213,9 +141,7 @@ export const ControladorDeItem = {
   },
 
   removerItem(id: number): boolean {
-    const db = getDatabase()
-    const result = db.prepare('DELETE FROM itens WHERE id = ?').run(id)
-    return result.changes > 0
+    return QueryItem.removerItem(id)
   },
 
   // Mantido para compatibilidade com código anterior caso chamado como fábrica
