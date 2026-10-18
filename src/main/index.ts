@@ -3,8 +3,8 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { initDatabase } from './database'
-import { ControladorDeItem } from '../controllers/ControladorDeItem'
-import { ControladorDeUsuario } from '../controllers/ControladorDeUsuario'
+import { ControladorDeItem } from '../controllers/itemControllers/ControladorDeItem'
+import { ControladorDeUsuario } from '../controllers/usuarioControllers/ControladorDeUsuario'
 import { startServer, stopServer } from '../server/server'
 
 function createWindow(): void {

@@ -1,32 +1,16 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'crypto'
-import { getDatabase } from '../main/database'
+import {
+  PERFIS,
+  Perfil,
+  UsuarioModel,
+  NovoUsuarioInput,
+  PrimeiroUsuarioInput
+} from '../../models/Usuario'
+import { QueryUsuario, paraModelo } from '../../models/queryUser/queryUsuario'
+import { AtualizarCredenciaisDTO } from './usuarioControllersDto/UsuarioDTO'
 
-export const PERFIS = ['Dono', 'Funcionário'] as const
-export type Perfil = (typeof PERFIS)[number]
-
-export interface UsuarioModel {
-  id: number
-  nome: string
-  email: string
-  perfil: Perfil
-}
-
-export interface NovoUsuarioInput {
-  nome: string
-  email: string
-  senha: string
-  perfil: Perfil
-}
-
-export type PrimeiroUsuarioInput = Omit<NovoUsuarioInput, 'perfil'>
-
-interface LinhaUsuario {
-  id_user: number
-  nome: string
-  email: string
-  senha: string
-  perfil: Perfil
-}
+export { PERFIS }
+export type { Perfil, UsuarioModel, NovoUsuarioInput, PrimeiroUsuarioInput }
 
 const SENHA_MINIMA = 4
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -53,23 +37,6 @@ function conferirSenha(senha: string, armazenada: string): boolean {
   return timingSafeEqual(esperado, calculado)
 }
 
-function paraModelo(linha: LinhaUsuario): UsuarioModel {
-  return { id: linha.id_user, nome: linha.nome, email: linha.email, perfil: linha.perfil }
-}
-
-function buscarLinha(id: number): LinhaUsuario | undefined {
-  return getDatabase().prepare('SELECT * FROM user WHERE id_user = ?').get(id) as
-    | LinhaUsuario
-    | undefined
-}
-
-function contarUsuarios(): number {
-  const linha = getDatabase().prepare('SELECT COUNT(*) AS total FROM user').get() as {
-    total: number
-  }
-  return Number(linha.total)
-}
-
 function validarEmail(email: string): void {
   if (!email) {
     throw new Error('O e-mail é obrigatório.')
@@ -89,19 +56,13 @@ function validarSenha(senha: string): void {
 }
 
 function verificarEmailLivre(email: string, ignorarId?: number): void {
-  const existente = getDatabase().prepare('SELECT id_user FROM user WHERE email = ?').get(email) as
-    | { id_user: number }
-    | undefined
-  if (existente && existente.id_user !== ignorarId) {
+  if (QueryUsuario.emailEmUso(email, ignorarId)) {
     throw new Error('Este e-mail (login) já está em uso.')
   }
 }
 
 function verificarNomeLivre(nome: string): void {
-  const existente = getDatabase()
-    .prepare('SELECT id_user FROM user WHERE lower(nome) = lower(?)')
-    .get(nome)
-  if (existente) {
+  if (QueryUsuario.nomeEmUso(nome)) {
     throw new Error('Já existe um usuário com este nome.')
   }
 }
@@ -120,29 +81,27 @@ function criarUsuario(dados: NovoUsuarioInput): UsuarioModel {
   verificarNomeLivre(nome)
   verificarEmailLivre(email)
 
-  const resultado = getDatabase()
-    .prepare('INSERT INTO user (nome, email, senha, perfil) VALUES (?, ?, ?, ?)')
-    .run(nome, email, hashSenha(senha), perfil)
-
-  const criada = buscarLinha(Number(resultado.lastInsertRowid))
+  const criada = QueryUsuario.inserirUsuario({
+    nome,
+    email,
+    senhaHash: hashSenha(senha),
+    perfil
+  })
   if (!criada) throw new Error('Falha ao criar o usuário.')
-  return paraModelo(criada)
+  return criada
 }
 
 export const ControladorDeUsuario = {
   listarUsuarios(): UsuarioModel[] {
-    const linhas = getDatabase()
-      .prepare('SELECT id_user, nome, email, perfil FROM user ORDER BY nome')
-      .all() as Omit<LinhaUsuario, 'senha'>[]
-    return linhas.map((l) => paraModelo({ ...l, senha: '' }))
+    return QueryUsuario.listarUsuarios()
   },
 
   precisaPrimeiroAcesso(): boolean {
-    return contarUsuarios() === 0
+    return QueryUsuario.contarUsuarios() === 0
   },
 
   criarPrimeiroUsuario(dados: PrimeiroUsuarioInput): UsuarioModel {
-    if (contarUsuarios() > 0) {
+    if (QueryUsuario.contarUsuarios() > 0) {
       throw new Error('O primeiro acesso já foi concluído.')
     }
     return criarUsuario({ ...dados, perfil: 'Dono' })
@@ -151,9 +110,7 @@ export const ControladorDeUsuario = {
   criarUsuario,
 
   autenticar(email: string, senha: string): UsuarioModel {
-    const linha = getDatabase()
-      .prepare('SELECT * FROM user WHERE email = ?')
-      .get(normalizarEmail(txt(email))) as LinhaUsuario | undefined
+    const linha = QueryUsuario.buscarLinhaPorEmail(normalizarEmail(txt(email)))
 
     if (!linha || !conferirSenha(txt(senha), linha.senha)) {
       throw new Error('E-mail ou senha inválidos.')
@@ -161,8 +118,8 @@ export const ControladorDeUsuario = {
     return paraModelo(linha)
   },
 
-  atualizarCredenciais(id: number, dados: { email?: string; senha?: string }): UsuarioModel {
-    const linha = buscarLinha(id)
+  atualizarCredenciais(id: number, dados: AtualizarCredenciaisDTO): UsuarioModel {
+    const linha = QueryUsuario.buscarLinhaPorId(id)
     if (!linha) throw new Error('Usuário não encontrado.')
 
     const novoEmail = dados?.email ? normalizarEmail(txt(dados.email)) : linha.email
@@ -173,12 +130,8 @@ export const ControladorDeUsuario = {
     if (novaSenha) validarSenha(novaSenha)
     const senhaFinal = novaSenha ? hashSenha(novaSenha) : linha.senha
 
-    getDatabase()
-      .prepare('UPDATE user SET email = ?, senha = ? WHERE id_user = ?')
-      .run(novoEmail, senhaFinal, id)
-
-    const atualizada = buscarLinha(id)
+    const atualizada = QueryUsuario.atualizarCredenciais(id, novoEmail, senhaFinal)
     if (!atualizada) throw new Error('Usuário não encontrado.')
-    return paraModelo(atualizada)
+    return atualizada
   }
 }

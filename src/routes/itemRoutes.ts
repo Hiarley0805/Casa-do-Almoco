@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express'
-import { ControladorDeItem } from '../controllers/ControladorDeItem'
+import { ControladorDeItem } from '../controllers/itemControllers/ControladorDeItem'
 
 const router = Router()
 

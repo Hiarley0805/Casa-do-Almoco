@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getDatabase } from '../main/database'
-import { ControladorDeUsuario } from './ControladorDeUsuario'
+import { getDatabase } from '../../../main/database'
+import { ControladorDeUsuario } from '../ControladorDeUsuario'
 
-vi.mock('../main/database', async () => {
+vi.mock('../../../main/database', async () => {
   const Database = (await import('better-sqlite3')).default
   const db = new Database(':memory:')
 
