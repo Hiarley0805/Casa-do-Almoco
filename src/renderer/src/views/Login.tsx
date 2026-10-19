@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 
 // Importação da imagem de fundo conforme sua especificação de pasta e nome
 import fotoRestaurante from '../assets/foto-restaurante.png';
+import CadastroUsuarioModal from '../components/CadastroUsuarioModal';
 
 interface LoginProps {
   onLoginSucesso: () => void;
@@ -9,17 +10,60 @@ interface LoginProps {
 
 export default function Login({ onLoginSucesso }: LoginProps) {
   // --- VARIÁVEIS DE ESTADO (CREDENCIAIS E AUXILIARES) ---
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => localStorage.getItem('casa-do-almoco:email') ?? '');
   const [senha, setSenha] = useState('');
   const [verSenha, setVerSenha] = useState(false);
-  const [lembrarMim, setLembrarMim] = useState(false);
+  const [lembrarMim, setLembrarMim] = useState(
+    () => localStorage.getItem('casa-do-almoco:email') !== null
+  );
+  const [erro, setErro] = useState('');
+  const [isPrimeiroAcessoAberto, setIsPrimeiroAcessoAberto] = useState(false);
+  const [precisaPrimeiroAcesso, setPrecisaPrimeiroAcesso] = useState(false);
+
+  useEffect(() => {
+    window.api.precisaPrimeiroAcesso()
+      .then(setPrecisaPrimeiroAcesso)
+      .catch(() => setPrecisaPrimeiroAcesso(false));
+  }, []);
 
   // --- COMPORTAMENTO DO BOTÃO ENTRAR ---
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    
-    // Executa a liberação e redirecionamento de forma direta e independente por enquanto
-    onLoginSucesso();
+    setErro('');
+
+    if (!email.trim() || !senha.trim()) {
+      setErro('PREENCHA E-MAIL E SENHA.');
+      return;
+    }
+
+    try {
+      await window.api.autenticarUsuario(email.trim(), senha.trim());
+
+      if (lembrarMim) {
+        localStorage.setItem('casa-do-almoco:email', email.trim());
+      } else {
+        localStorage.removeItem('casa-do-almoco:email');
+      }
+
+      onLoginSucesso();
+    } catch (err) { 
+      const mensagem = err instanceof Error ? err.message : 'Erro ao autenticar.';
+      const match = mensagem.match(/Error: (.+)$/);
+      setErro((match ? match[1] : mensagem).toUpperCase());
+    }
+  };
+
+  const handlePrimeiroAcessoSalvo = async (dados: { nome: string; email: string; senha: string }): Promise<string | null> => {
+    try {
+      await window.api.criarPrimeiroUsuario(dados);
+      setPrecisaPrimeiroAcesso(false);
+      setEmail(dados.email);
+      return null;
+    } catch (err) {
+      const texto = err instanceof Error ? err.message : '';
+      const match = texto.match(/Error: (.+)$/);
+      return match ? match[1] : 'Erro ao criar usuário.';
+    }
   };
   return (
     // "fixed inset-0 w-screen h-screen" garante o preenchimento absoluto eliminando qualquer borda ou gap do app
@@ -204,6 +248,17 @@ export default function Login({ onLoginSucesso }: LoginProps) {
               {/* ESPAÇO FÍSICO ANTES DO BOTÃO PRINCIPAL */}
               <div className="h-6 w-full block"></div>
 
+              {/* Botão de Primeiro Acesso */}
+              {precisaPrimeiroAcesso && (
+                <button
+                  type="button"
+                  onClick={() => setIsPrimeiroAcessoAberto(true)}
+                  className="w-full mb-3 bg-white border border-[#5b9e31] text-[#5b9e31] py-3 rounded-lg text-xs font-bold hover:bg-green-50 transition-colors cursor-pointer"
+                >
+                  Primeiro acesso — criar usuário
+                </button>
+              )}
+
               {/* Botão de Submissão Verde Padrão */}
               <button
                 type="submit"
@@ -211,6 +266,13 @@ export default function Login({ onLoginSucesso }: LoginProps) {
               >
                 Entrar no Sistema
               </button>
+              
+              {/* Erro Visual */}
+              {erro && (
+                <div className="mt-3 bg-red-50 border border-red-200 rounded-lg p-3 text-red-600 text-[10px] font-bold uppercase tracking-wider">
+                  {erro}
+                </div>
+              )}
             </form>
 
             {/* ESPAÇO FÍSICO ANTES DO SUPORTE */}
@@ -235,6 +297,12 @@ export default function Login({ onLoginSucesso }: LoginProps) {
         </div>
 
       </div>
+      <CadastroUsuarioModal
+        isOpen={isPrimeiroAcessoAberto}
+        onClose={() => setIsPrimeiroAcessoAberto(false)}
+        onSave={handlePrimeiroAcessoSalvo}
+        isPrimeiroAcesso
+      />
     </div>
   );
 }

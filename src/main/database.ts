@@ -62,8 +62,9 @@ export function initDatabase(): Database.Database {
     CREATE TABLE IF NOT EXISTS user (
       id_user INTEGER PRIMARY KEY AUTOINCREMENT,
       nome VARCHAR(255) NOT NULL,
-      login VARCHAR(100) NOT NULL UNIQUE,
-      senha VARCHAR(255) NOT NULL
+      email VARCHAR(255) NOT NULL UNIQUE,
+      senha VARCHAR(255) NOT NULL,
+      perfil TEXT NOT NULL DEFAULT 'Funcionário' CHECK(perfil IN ('Dono', 'Funcionário'))
     );
   `)
 

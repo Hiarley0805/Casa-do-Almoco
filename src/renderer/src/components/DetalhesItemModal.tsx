@@ -1,5 +1,6 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import type { ItemData } from '../../../preload/index.d';
+import { categoriaAceitaDecimal } from '../validators/validacaoItem';
 
 interface DetalhesItemModalProps {
   item: ItemData | null;
@@ -40,6 +41,11 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida }:
     if (!qtdMovimentar || valorMovimentar <= 0 || isNaN(valorMovimentar)) {
       setErro('REJEITADO: POR FAVOR, SOLICITE UM VALOR VÁLIDO E MAIOR QUE ZERO')
       return
+    }
+
+    if (!categoriaAceitaDecimal(item.categoria) && !Number.isInteger(valorMovimentar)) {
+      setErro('ESSA CATEGORIA NÃO ACEITA QUANTIDADE DECIMAL. USE UM NÚMERO INTEIRO.');
+      return;
     }
 
     // Chama o backend — ele valida "saída > estoque"
@@ -156,8 +162,8 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida }:
               {/* MELHORIA 3: step="any" adicionado para não quebrar com quilos quebrados (ex: 2.5) */}
               <input
                 type="number"
-                step="any"
-                placeholder={`Ex: 10 ou 1.5`}
+                step={categoriaAceitaDecimal(item.categoria) ? 'any' : '1'}
+                placeholder={categoriaAceitaDecimal(item.categoria) ? 'Ex: 10 ou 1.5' : 'Ex: 10'}
                 value={qtdMovimentar}
                 onChange={(e) => setQtdMovimentar(e.target.value)}
                 className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"

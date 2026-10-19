@@ -12,7 +12,15 @@ const api = {
   registrarEntrada: (id: number, quantidade: number) =>
     ipcRenderer.invoke('itens:entrada', { id, quantidade }),
   registrarSaida: (id: number, quantidade: number) =>
-    ipcRenderer.invoke('itens:saida', { id, quantidade })
+    ipcRenderer.invoke('itens:saida', { id, quantidade }),
+  listarUsuarios: () => ipcRenderer.invoke('usuarios:listar'),
+  precisaPrimeiroAcesso: () => ipcRenderer.invoke('usuarios:primeiro-acesso'),
+  criarPrimeiroUsuario: (dados: unknown) => ipcRenderer.invoke('usuarios:criar-primeiro', dados),
+  criarUsuario: (dados: unknown) => ipcRenderer.invoke('usuarios:criar', dados),
+  autenticarUsuario: (email: string, senha: string) =>
+    ipcRenderer.invoke('usuarios:autenticar', { email, senha }),
+  atualizarCredenciais: (id: number, dados: unknown) =>
+    ipcRenderer.invoke('usuarios:atualizar-credenciais', { id, dados })
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

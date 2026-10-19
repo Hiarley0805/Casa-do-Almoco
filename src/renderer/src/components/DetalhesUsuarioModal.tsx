@@ -1,16 +1,10 @@
 import { useState, useEffect, type FormEvent } from 'react';
-
-// Tipagem de usuário atualizada com foco em credenciais de acesso
-export interface UsuarioData {
-  id: number;
-  email: string;
-  senha: string;
-}
+import type { UsuarioData } from '../../../preload/index.d';
 
 interface DetalhesUsuarioModalProps {
   usuario: UsuarioData | null;
   onClose: () => void;
-  onAtualizarCredenciais: (id: number, dadosAtualizados: { email: string; senha: string }) => Promise<void>;
+  onAtualizarCredenciais: (id: number, dadosAtualizados: { email?: string; senha?: string }) => Promise<void>;
 }
 
 export default function DetalhesUsuarioModal({ 
@@ -28,7 +22,7 @@ export default function DetalhesUsuarioModal({
   useEffect(() => {
     if (usuario) {
       setEmail(usuario.email);
-      setSenha(usuario.senha);
+      setSenha('');
     }
     setErro('');
     setSucesso(false);
@@ -46,36 +40,34 @@ export default function DetalhesUsuarioModal({
     const emailLimpo = email.trim();
     const senhaLimpa = senha.trim();
 
-    // Validação 1: Bloqueio de campos vazios
-    if (!emailLimpo || !senhaLimpa) {
-      setErro('OS CAMPOS DE E-MAIL E SENHA NÃO PODEM FICAR VAZIOS.');
+    if (!emailLimpo) {
+      setErro('O CAMPO E-MAIL É OBRIGATÓRIO.');
       return;
     }
 
-    // Validação 2: Tamanho mínimo de senha seguro
-    if (senhaLimpa.length < 4) {
+    if (senhaLimpa && senhaLimpa.length < 4) {
       setErro('REJEITADO: A SENHA DEVE CONTER NO MÍNIMO 4 CARACTERES.');
       return;
     }
 
-    // Validação 3: Evita requisições ao banco caso nada tenha sido modificado
-    if (emailLimpo === usuario.email && senhaLimpa === usuario.senha) {
-      setErro('REJEITADO: NENHUM DADO FOI ALTERADO.');
+    if (emailLimpo === usuario.email && !senhaLimpa) {
+      setErro('NENHUMA ALTERAÇÃO FOI FEITA.');
       return;
     }
 
     try {
-      // Dispara a alteração para o componente pai salvar via IPC no SQLite
-      await onAtualizarCredenciais(usuario.id, { email: emailLimpo, senha: senhaLimpa });
+      await onAtualizarCredenciais(usuario.id, {
+        email: emailLimpo,
+        senha: senhaLimpa || undefined
+      });
       setSucesso(true);
-      
-      // Fecha o modal suavemente após exibir o feedback positivo
+
       setTimeout(() => {
         onClose();
       }, 800);
     } catch (err) {
       let mensagem = err instanceof Error ? err.message : 'Erro ao atualizar credenciais.';
-      const match = mensagem.match(/Error: (.+)\$/);
+      const match = mensagem.match(/Error: (.+)$/);
       if (match) mensagem = match[1];
       setErro(mensagem.toUpperCase());
     }
@@ -111,9 +103,9 @@ export default function DetalhesUsuarioModal({
           {/* Informação Estática de Cabeçalho do Usuário */}
           <div>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded uppercase bg-blue-50 text-blue-600 tracking-wider">
-              Funcionário
+              {usuario.perfil}
             </span>
-            <h2 className="text-base font-bold text-gray-400 mt-1 truncate">{usuario.email}</h2>
+            <h2 className="text-base font-bold text-gray-400 mt-1 truncate">{usuario.nome}</h2>
           </div>
 
           {/* Painel Interno de Edição de Dados */}
@@ -142,11 +134,11 @@ export default function DetalhesUsuarioModal({
                 Senha de Acesso
               </label>
               <input
-                type="text" // 'text' para que o dono possa visualizar e conferir a senha atual do colaborador
+                type="password" 
+                placeholder='Deixe em branco para manter a atual'
                 value={senha}
                 onChange={(e) => setSenha(e.target.value)}
                 className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
-                required
               />
             </div>
           </div>

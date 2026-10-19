@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 // Tipagem baseada no seu payload original acrescida da propriedade obrigatória de senha
 export interface NovoUsuarioPayload {
   nome: string;
+  email: string;
   perfil: 'Dono' | 'Funcionário';
   senha: string;
 }
@@ -10,12 +11,19 @@ export interface NovoUsuarioPayload {
 interface CadastroUsuarioModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (dados: NovoUsuarioPayload) => Promise<boolean> | boolean;
+  onSave: (dados: NovoUsuarioPayload) => Promise<string | null> | string | null;
+  isPrimeiroAcesso?: boolean;
 }
 
-export default function CadastroUsuarioModal({ isOpen, onClose, onSave }: CadastroUsuarioModalProps) {
+export default function CadastroUsuarioModal({
+  isOpen,
+  onClose,
+  onSave,
+  isPrimeiroAcesso = false
+}: CadastroUsuarioModalProps) {
   // --- ESTADOS DO FORMULÁRIO ---
   const [nome, setNome] = useState('');
+  const [email, setEmail] = useState('');
   const [perfil, setPerfil] = useState<'Dono' | 'Funcionário'>('Funcionário'); 
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState('');
@@ -29,11 +37,15 @@ export default function CadastroUsuarioModal({ isOpen, onClose, onSave }: Cadast
     setErro('');
 
     const nomeLimpo = nome.trim();
+    const emailLimpo = email.trim().toLowerCase();
     const senhaLimpa = senha.trim();
 
-    // Validação 1: Campos obrigatórios
-    if (!nomeLimpo || !senhaLimpa) {
-      setErro('OS CAMPOS NOME E SENHA SÃO OBRIGATÓRIOS');
+    if (!nomeLimpo) { setErro('O CAMPO NOME É OBRIGATÓRIO.'); return; }
+    if (!emailLimpo) { setErro('O CAMPO EMAIL É OBRIGATÓRIO.'); return; }
+    if (!senhaLimpa) { setErro('O CAMPO SENHA É OBRIGATÓRIO.'); return; }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo)) {
+      setErro('REJEITADO: INSIRA UM EMAIL VÁLIDO');
       return;
     }
 
@@ -46,26 +58,26 @@ export default function CadastroUsuarioModal({ isOpen, onClose, onSave }: Cadast
     // Estrutura o payload correspondente unindo os campos anteriores com a nova senha
     const dadosNovoUsuario: NovoUsuarioPayload = {
       nome: nomeLimpo,
-      perfil: perfil,
+      email: emailLimpo,
+      perfil: isPrimeiroAcesso ? 'Dono' : perfil,
       senha: senhaLimpa
     };
 
     // Dispara a validação no componente pai (verificação de duplicidade no SQLite/Estado)
-    const sucesso = await onSave(dadosNovoUsuario);
+    const mensagemErro = await onSave(dadosNovoUsuario);
 
-    // Se houver duplicidade ou erro na persistência, o modal barra e exibe o alerta
-    if (!sucesso) {
-      setErro('USUÁRIO JÁ EXISTENTE! IMPEDIDA DUPLICIDADE. POR FAVOR, INSIRA OUTRO NOME.');
+    if (mensagemErro) {
+      setErro(mensagemErro.toUpperCase());
       return;
     }
 
-    // Caso tudo corra bem, reseta os estados locais e fecha a janela de forma limpa
     handleCloseLimpo();
   };
 
   // Garante que o formulário estará completamente resetado ao fechar
   const handleCloseLimpo = () => {
     setNome('');
+    setEmail('');
     setPerfil('Funcionário');
     setSenha('');
     setErro('');
@@ -81,7 +93,9 @@ export default function CadastroUsuarioModal({ isOpen, onClose, onSave }: Cadast
         
         {/* Cabeçalho do Modal */}
         <div className="p-5 flex items-center justify-between border-b border-gray-100">
-          <h2 className="text-sm font-bold text-gray-800">Cadastrar Usuário</h2>
+          <h2 className="text-sm font-bold text-gray-800">
+            {isPrimeiroAcesso ? 'Primeiro acesso — criar Dono' : 'Cadastrar Usuário'}
+          </h2>
           {/* Botão de fechar '✕' */}
           <button
             type="button"
@@ -110,7 +124,23 @@ export default function CadastroUsuarioModal({ isOpen, onClose, onSave }: Cadast
             />
           </div>
 
+          {/* Input: Email do Usuário */}
+          <div className="space-y-1">
+            <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide">
+              Email de acesso
+            </label>
+            <input
+              type="email"
+              placeholder="Ex: carlos@casadoalmoco.com.br"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
+              required
+            />
+          </div>
+
           {/* Select: Perfil / Nível de Acesso */}
+        {!isPrimeiroAcesso && (
           <div className="space-y-1">
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide">
               Perfil
@@ -124,6 +154,7 @@ export default function CadastroUsuarioModal({ isOpen, onClose, onSave }: Cadast
               <option value="Dono">Dono</option>
             </select>
           </div>
+        )}
 
           {/* NOVO Input: Senha do Usuário */}
           <div className="space-y-1">
