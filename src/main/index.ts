@@ -92,6 +92,21 @@ app.whenReady().then(async () => {
     return ControladorDeItem.buscarPorId(id)
   })
 
+  ipcMain.handle('itens:notificacoes', () => {
+    return ControladorDeItem.listarNotificacoes()
+  })
+
+  ControladorDeItem.aoNotificar((notificacao, notificacoes) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send('itens:notificacao', {
+          notificacao,
+          notificacoes
+        })
+      }
+    }
+  })
+
     // IPC Handlers para usuários
   ipcMain.handle('usuarios:listar', () => ControladorDeUsuario.listarUsuarios())
   ipcMain.handle('usuarios:primeiro-acesso', () => ControladorDeUsuario.precisaPrimeiroAcesso())

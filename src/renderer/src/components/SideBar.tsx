@@ -1,6 +1,10 @@
 import { Link, useLocation } from 'react-router-dom'
 
-export default function Sidebar() {
+interface SidebarProps {
+  totalAlertas?: number
+}
+
+export default function Sidebar({ totalAlertas = 0 }: SidebarProps) {
   // O useLocation serve para sabermos em qual página o usuário está no momento
   const location = useLocation();
 
@@ -90,9 +94,23 @@ export default function Sidebar() {
                 <span>{item.label}</span>
               </div>
 
-              {isActive && (
-                <div className="w-1 h-5 bg-[#5b9e31] rounded-full" /> // Indicador lateral na cor exata
-              )}
+              <div className="flex items-center gap-2">
+                {item.path === '/' && totalAlertas > 0 && (
+                  <span
+                    title={`${totalAlertas} ${totalAlertas === 1 ? 'item em alerta' : 'itens em alerta'}`}
+                    className="inline-flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white shadow-xs"
+                  >
+                    <svg className="h-3 w-3" fill="currentColor" viewBox="0 0 24 24">
+                      <path d="M5 3a1 1 0 0 1 1 1v1h12.5a1 1 0 0 1 .8 1.6L16.75 10l2.55 3.4a1 1 0 0 1-.8 1.6H6v6a1 1 0 1 1-2 0V4a1 1 0 0 1 1-1z" />
+                    </svg>
+                    {totalAlertas}
+                  </span>
+                )}
+
+                {isActive && (
+                  <div className="w-1 h-5 bg-[#5b9e31] rounded-full" /> // Indicador lateral na cor exata
+                )}
+              </div>
             </Link>
           );
         })}

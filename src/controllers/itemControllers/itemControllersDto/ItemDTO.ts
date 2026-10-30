@@ -25,4 +25,17 @@ export interface ReferenciaItemDTO {
   tipo?: string
 }
 
+export type FlagAlerta = 'vermelha'
+
+export interface NotificacaoItemDTO extends ItemModel {
+  emAlerta: true
+  flag: FlagAlerta
+  mensagem: string
+}
+
+export interface EventoNotificacaoDTO {
+  notificacao: NotificacaoItemDTO | null
+  notificacoes: NotificacaoItemDTO[]
+}
+
 export type { ItemModel, NovoItemDTO }
