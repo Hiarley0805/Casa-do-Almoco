@@ -30,6 +30,25 @@ router.get('/', (_req: Request, res: Response) => {
 
 /**
  * @swagger
+ * /api/itens/notificacoes:
+ *   get:
+ *     summary: Lista todos os itens em estado de alerta (quantidade atual menor ou igual à mínima)
+ *     tags: [Itens]
+ *     responses:
+ *       200:
+ *         description: Lista de notificações de itens abaixo ou igual ao estoque mínimo
+ */
+router.get('/notificacoes', (_req: Request, res: Response) => {
+  try {
+    const notificacoes = ControladorDeItem.listarNotificacoes()
+    res.json(notificacoes)
+  } catch (erro: any) {
+    res.status(500).json({ message: erro.message || 'Erro ao listar notificações.' })
+  }
+})
+
+/**
+ * @swagger
  * /api/itens/{id}:
  *   get:
  *     summary: Busca um item pelo ID

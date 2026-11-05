@@ -220,3 +220,172 @@ describe('Validação de quantidade por categoria', () => {
     expect(resultado.qtdAtual).toBe(6.5)
   })
 })
+
+describe('US4 - Alertas de estoque mínimo e função notificacao', () => {
+  beforeEach(() => {
+    getDatabase().exec('DELETE FROM itens')
+  })
+
+  it('função notificacao retorna o item com flag vermelha quando qtdAtual <= qtdMinima e null quando acima', () => {
+    const itemAbaixo = ControladorDeItem.criarItem({
+      nome: 'Feijão Carioca',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 8,
+      qtdMinima: 10,
+      qtdAtual: 4
+    })
+
+    const alertaAbaixo = ControladorDeItem.notificacao(itemAbaixo)
+    expect(alertaAbaixo).not.toBeNull()
+    expect(alertaAbaixo?.id).toBe(itemAbaixo.id)
+    expect(alertaAbaixo?.nome).toBe('Feijão Carioca')
+    expect(alertaAbaixo?.flag).toBe('vermelha')
+    expect(alertaAbaixo?.emAlerta).toBe(true)
+
+    const itemIgual = ControladorDeItem.atualizarQuantidade(itemAbaixo.id, 10)
+    const alertaIgual = ControladorDeItem.notificacao(itemIgual)
+    expect(alertaIgual).not.toBeNull()
+    expect(alertaIgual?.flag).toBe('vermelha')
+
+    const itemAcima = ControladorDeItem.atualizarQuantidade(itemAbaixo.id, 11)
+    const semAlerta = ControladorDeItem.notificacao(itemAcima)
+    expect(semAlerta).toBeNull()
+  })
+
+  it('CA1 - atualização de estoque para valor menor ou igual ao mínimo gera alerta com flag vermelha', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Óleo de Soja',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 7,
+      qtdMinima: 5,
+      qtdAtual: 8
+    })
+
+    expect(ControladorDeItem.listarNotificacoes()).toHaveLength(0)
+
+    // Atinge exatamente a quantidade mínima (5 <= 5)
+    ControladorDeItem.registrarSaida(item.id, 3)
+    let alertas = ControladorDeItem.listarNotificacoes()
+    expect(alertas).toHaveLength(1)
+    expect(alertas[0].id).toBe(item.id)
+    expect(alertas[0].flag).toBe('vermelha')
+
+    // Fica abaixo da quantidade mínima (3 <= 5)
+    ControladorDeItem.registrarSaida(item.id, 2)
+    alertas = ControladorDeItem.listarNotificacoes()
+    expect(alertas).toHaveLength(1)
+    expect(alertas[0].qtdAtual).toBe(3)
+    expect(alertas[0].flag).toBe('vermelha')
+  })
+
+  it('CA2 - múltiplos itens em estado de alerta simultaneamente são todos listados para a dashboard', () => {
+    const arroz = ControladorDeItem.criarItem({
+      nome: 'Arroz Branco',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 25,
+      qtdMinima: 10,
+      qtdAtual: 3
+    })
+
+    const carne = ControladorDeItem.criarItem({
+      nome: 'Alcatra',
+      categoria: 'Carnes',
+      preco: 49.9,
+      qtdMinima: 5,
+      qtdAtual: 5
+    })
+
+    ControladorDeItem.criarItem({
+      nome: 'Água Mineral',
+      categoria: 'Bebidas',
+      preco: 3,
+      qtdMinima: 10,
+      qtdAtual: 25
+    })
+
+    const suco = ControladorDeItem.criarItem({
+      nome: 'Suco Natural',
+      categoria: 'Bebidas',
+      preco: 6,
+      qtdMinima: 8,
+      qtdAtual: 2
+    })
+
+    const alertas = ControladorDeItem.listarNotificacoes()
+    const idsEmAlerta = alertas.map((a) => a.id)
+
+    expect(alertas).toHaveLength(3)
+    expect(idsEmAlerta).toContain(arroz.id)
+    expect(idsEmAlerta).toContain(carne.id)
+    expect(idsEmAlerta).toContain(suco.id)
+    expect(alertas.every((a) => a.flag === 'vermelha')).toBe(true)
+  })
+
+  it('CA3 - quando item em alerta é reabastecido acima do mínimo, o alerta é removido automaticamente', () => {
+    const item1 = ControladorDeItem.criarItem({
+      nome: 'Tomate',
+      categoria: 'Vegetais',
+      preco: 6,
+      qtdMinima: 5,
+      qtdAtual: 2
+    })
+
+    const item2 = ControladorDeItem.criarItem({
+      nome: 'Cebola',
+      categoria: 'Vegetais',
+      preco: 5,
+      qtdMinima: 4,
+      qtdAtual: 1
+    })
+
+    expect(ControladorDeItem.listarNotificacoes()).toHaveLength(2)
+
+    // Reabastece Tomate para 8 kg (acima do mínimo de 5 kg)
+    ControladorDeItem.registrarEntrada(item1.id, 6)
+
+    const alertasRestantes = ControladorDeItem.listarNotificacoes()
+    expect(alertasRestantes).toHaveLength(1)
+    expect(alertasRestantes[0].id).toBe(item2.id)
+  })
+
+  it('chama notificacao toda vez que houver alteração no item e emite evento para a dashboard', () => {
+    const spyNotificacao = vi.spyOn(ControladorDeItem, 'notificacao')
+    const eventosRecebidos: Array<{ id?: number; flag?: string; total: number }> = []
+
+    const cancelar = ControladorDeItem.aoNotificar((notificacao, notificacoes) => {
+      eventosRecebidos.push({
+        id: notificacao?.id,
+        flag: notificacao?.flag,
+        total: notificacoes.length
+      })
+    })
+
+    const item = ControladorDeItem.criarItem({
+      nome: 'Macarrão',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 4.5,
+      qtdMinima: 5,
+      qtdAtual: 10
+    })
+    expect(spyNotificacao).toHaveBeenCalledTimes(1)
+
+    ControladorDeItem.registrarSaida(item.id, 6) // vai para 4 (<= 5) -> alerta vermelho
+    expect(spyNotificacao).toHaveBeenCalledTimes(2)
+
+    ControladorDeItem.registrarEntrada(item.id, 5) // vai para 9 (> 5) -> remove alerta
+    expect(spyNotificacao).toHaveBeenCalledTimes(3)
+
+    ControladorDeItem.atualizarQuantidade(item.id, 2) // vai para 2 (<= 5) -> alerta vermelho
+    expect(spyNotificacao).toHaveBeenCalledTimes(4)
+
+    expect(eventosRecebidos).toEqual([
+      { id: undefined, flag: undefined, total: 0 },
+      { id: item.id, flag: 'vermelha', total: 1 },
+      { id: undefined, flag: undefined, total: 0 },
+      { id: item.id, flag: 'vermelha', total: 1 }
+    ])
+
+    cancelar()
+    spyNotificacao.mockRestore()
+  })
+})

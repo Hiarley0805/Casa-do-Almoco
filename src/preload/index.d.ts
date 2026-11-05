@@ -21,6 +21,17 @@ export interface NovoItemInput {
   qtdAtual?: number
 }
 
+export interface NotificacaoItemData extends ItemData {
+  emAlerta: true
+  flag: 'vermelha'
+  mensagem: string
+}
+
+export interface EventoNotificacaoItem {
+  notificacao: NotificacaoItemData | null
+  notificacoes: NotificacaoItemData[]
+}
+
 export type PerfilUsuario = 'Dono' | 'Funcionário'
 
 export interface UsuarioData {
@@ -51,6 +62,8 @@ export interface CustomApi {
   buscarItemPorId: (id: number) => Promise<ItemData | null>
   registrarEntrada: (id: number, quantidade: number) => Promise<ItemData>
   registrarSaida: (id: number, quantidade: number) => Promise<ItemData>
+  listarNotificacoes: () => Promise<NotificacaoItemData[]>
+  onNotificacaoItem: (callback: (dados: EventoNotificacaoItem) => void) => () => void
   listarUsuarios: () => Promise<UsuarioData[]>
   precisaPrimeiroAcesso: () => Promise<boolean>
   criarPrimeiroUsuario: (dados: PrimeiroUsuarioInput) => Promise<UsuarioData>

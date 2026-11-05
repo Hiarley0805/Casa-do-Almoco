@@ -1,5 +1,16 @@
 import { ItemModel, NovoItemDTO, Item } from '../../models/Item'
 import { QueryItem } from '../../models/queryItems/queryItem'
+import { NotificacaoItemDTO } from './itemControllersDto/ItemDTO'
+
+export type { NotificacaoItemDTO }
+
+type OuvinteNotificacao = (
+  notificacao: NotificacaoItemDTO | null,
+  notificacoes: NotificacaoItemDTO[]
+) => void
+
+const notificacoesAtivas = new Map<number, NotificacaoItemDTO>()
+const ouvintesNotificacao = new Set<OuvinteNotificacao>()
 
 function arredondarQtd(valor: number, casas = 3): number {
   const fator = Math.pow(10, casas)
@@ -10,7 +21,72 @@ function categoriaAceitaDecimal(categoria: string): boolean {
   return categoria === 'Carnes' || categoria === 'Vegetais';
 }
 
+function montarNotificacao(item: ItemModel): NotificacaoItemDTO {
+  const qtdAtual = item.qtdAtual ?? item.qtd ?? 0
+  return {
+    ...item,
+    qtdAtual,
+    emAlerta: true,
+    flag: 'vermelha',
+    mensagem: `Alerta: "${item.nome}" está com estoque mínimo/crítico (${qtdAtual}/${item.qtdMinima}).`
+  }
+}
+
 export const ControladorDeItem = {
+  notificacao(item: ItemModel): NotificacaoItemDTO | null {
+    if (!item) return null
+
+    const qtdAtual = item.qtdAtual ?? item.qtd ?? 0
+    const qtdMinima = item.qtdMinima
+
+    if (qtdAtual <= qtdMinima) {
+      const alerta = montarNotificacao(item)
+      if (item.id !== undefined && item.id !== null) {
+        notificacoesAtivas.set(item.id, alerta)
+      }
+      this.emitirNotificacao(alerta)
+      return alerta
+    }
+
+    if (item.id !== undefined && item.id !== null) {
+      notificacoesAtivas.delete(item.id)
+    }
+    this.emitirNotificacao(null)
+    return null
+  },
+
+  listarNotificacoes(): NotificacaoItemDTO[] {
+    const itens = this.listarItens()
+    notificacoesAtivas.clear()
+    const alertas: NotificacaoItemDTO[] = []
+
+    for (const item of itens) {
+      const qtdAtual = item.qtdAtual ?? item.qtd ?? 0
+      if (qtdAtual <= item.qtdMinima) {
+        const alerta = montarNotificacao(item)
+        notificacoesAtivas.set(item.id, alerta)
+        alertas.push(alerta)
+      }
+    }
+
+    return alertas
+  },
+
+  aoNotificar(ouvinte: OuvinteNotificacao): () => void {
+    ouvintesNotificacao.add(ouvinte)
+    return () => {
+      ouvintesNotificacao.delete(ouvinte)
+    }
+  },
+
+  emitirNotificacao(notificacaoAtual: NotificacaoItemDTO | null): void {
+    if (ouvintesNotificacao.size === 0) return
+    const listaAtual = this.listarNotificacoes()
+    for (const ouvinte of ouvintesNotificacao) {
+      ouvinte(notificacaoAtual, listaAtual)
+    }
+  },
+
   listarItens(): ItemModel[] {
     return QueryItem.listarItens()
   },
@@ -81,6 +157,7 @@ export const ControladorDeItem = {
     if (!novoItem) {
       throw new Error('Erro ao recuperar o item recém-criado.')
     }
+    this.notificacao(novoItem)
     return novoItem
   },
 
@@ -95,7 +172,11 @@ export const ControladorDeItem = {
     }
 
     const itemAtualizado = QueryItem.atualizarQuantidade(id, novaQtd)
-    return itemAtualizado!
+    if (!itemAtualizado) {
+      throw new Error('Item não encontrado.')
+    }
+    this.notificacao(itemAtualizado)
+    return itemAtualizado
   },
 
   registrarEntrada(id: number, quantidade: number): ItemModel {
@@ -141,7 +222,12 @@ export const ControladorDeItem = {
   },
 
   removerItem(id: number): boolean {
-    return QueryItem.removerItem(id)
+    const removido = QueryItem.removerItem(id)
+    if (removido) {
+      notificacoesAtivas.delete(id)
+      this.emitirNotificacao(null)
+    }
+    return removido
   },
 
   // Mantido para compatibilidade com código anterior caso chamado como fábrica
