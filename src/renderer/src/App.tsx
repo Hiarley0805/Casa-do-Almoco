@@ -7,6 +7,10 @@ import Login from './views/Login';
 import Estoque from './views/Estoque';
 import Dashboard from './views/Dashboard';
 import Usuarios from './views/Usuarios';
+import Cardapio from './views/Cardapio';
+import Pedidos from './views/Pedidos';
+
+
 
 // Telas temporárias para teste visual de navegação
 const Historico = () => <div className="p-8"><h2 className="text-xl font-bold">Histórico de Estoque</h2></div>;
@@ -48,6 +52,14 @@ export default function App() {
         {
           path: '/',
           element: <Dashboard />,
+        },
+        {
+          path: '/cardapio',
+          element: <Cardapio />,
+        },
+        {
+          path: '/pedidos',
+          element: <Pedidos />,
         },
         {
           path: '/estoque',
