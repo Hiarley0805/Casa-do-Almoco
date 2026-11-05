@@ -18,6 +18,18 @@ export default function Sidebar({ totalAlertas = 0 }: SidebarProps) {
         <rect x="3" y="14" width="7" height="7" rx="1" />
       </svg>
     )},
+    { path: '/cardapio', label: 'Cardápio', icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M4 5h16v15H4zM8 9h8M8 13h8M8 17h4M8 5V3m8 2V3" />
+      </svg>
+    )},
+    { path: '/pedidos', label: 'Pedidos', icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="7" />
+        <circle cx="12" cy="12" r="4" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M3 4v6m2-6v6M4 10v10M3 4h2M19 4v16m0-16c2 2 2 5 0 7" />
+      </svg>
+    )},
     { path: '/estoque', label: 'Estoque', icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
@@ -120,7 +132,6 @@ export default function Sidebar({ totalAlertas = 0 }: SidebarProps) {
       <div className="p-4 border-t border-gray-100 text-center">
         <p className="text-xs text-gray-400 font-medium">v0.1.0 (Casa do Almoço)</p>
       </div>
-
     </aside>
-  );
+  )
 }
