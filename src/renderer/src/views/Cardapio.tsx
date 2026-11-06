@@ -8,7 +8,7 @@ export interface ComponentePrato {
   id?: string;
   nome: string;
   quantidade: number;
-  unidade: Unidade | 'un' | 'colher' | 'xícara';
+  unidade: Unidade | 'colher' | 'xícara';
   preco: number;
 }
 
