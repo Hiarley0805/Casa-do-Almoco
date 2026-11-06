@@ -21,6 +21,17 @@ export interface NovoItemInput {
   qtdAtual?: number
 }
 
+export interface NotificacaoItemData extends ItemData {
+  emAlerta: true
+  flag: 'vermelha'
+  mensagem: string
+}
+
+export interface EventoNotificacaoItem {
+  notificacao: NotificacaoItemData | null
+  notificacoes: NotificacaoItemData[]
+}
+
 export type PerfilUsuario = 'Dono' | 'Funcionário'
 
 export interface UsuarioData {
@@ -43,7 +54,45 @@ export interface PrimeiroUsuarioInput {
   senha: string
 }
 
+export interface ComponentePratoData {
+  id: number
+  nome: string
+  quantidade: number
+  unidade: string
+  preco: number
+}
+
+export interface PratoData {
+  id: number
+  nome: string
+  preco: number
+  componentes: ComponentePratoData[]
+  criadoPorId: number | null
+  criadoPorNome: string
+  atualizadoPorId: number | null
+  atualizadoPorNome: string | null
+  criadoEm: string
+  atualizadoEm: string
+}
+
+export interface ComponentePratoInput {
+  nome: string
+  quantidade: number
+  unidade: string
+  preco?: number
+}
+
+export interface NovoPratoInput {
+  nome: string
+  preco: number
+  componentes: ComponentePratoInput[]
+}
+
 export interface CustomApi {
+  listarPratos: () => Promise<PratoData[]>
+  criarPrato: (dados: NovoPratoInput, usuarioId: number) => Promise<PratoData>
+  atualizarPrato: (id: number, dados: NovoPratoInput, usuarioId: number) => Promise<PratoData>
+  removerPrato: (id: number) => Promise<boolean>
   listarItens: () => Promise<ItemData[]>
   criarItem: (dados: NovoItemInput) => Promise<ItemData>
   atualizarQuantidade: (id: number, novaQtd: number) => Promise<ItemData>
@@ -51,6 +100,8 @@ export interface CustomApi {
   buscarItemPorId: (id: number) => Promise<ItemData | null>
   registrarEntrada: (id: number, quantidade: number) => Promise<ItemData>
   registrarSaida: (id: number, quantidade: number) => Promise<ItemData>
+  listarNotificacoes: () => Promise<NotificacaoItemData[]>
+  onNotificacaoItem: (callback: (dados: EventoNotificacaoItem) => void) => () => void
   listarUsuarios: () => Promise<UsuarioData[]>
   precisaPrimeiroAcesso: () => Promise<boolean>
   criarPrimeiroUsuario: (dados: PrimeiroUsuarioInput) => Promise<UsuarioData>

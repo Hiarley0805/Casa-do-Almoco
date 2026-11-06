@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 export type UnidadeComponente =
   | "un"
+  | "unid."
   | "g"
   | "kg"
   | "ml"
@@ -37,6 +38,7 @@ interface Props {
 
 const unidades: UnidadeComponente[] = [
   "un",
+  "unid.",
   "g",
   "kg",
   "ml",

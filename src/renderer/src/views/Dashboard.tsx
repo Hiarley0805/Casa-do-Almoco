@@ -1,50 +1,97 @@
-import { useMemo, useState, useEffect, useCallback } from 'react';
-import type { ItemData } from '../../../preload/index.d';
+import { useState, useEffect, useCallback } from 'react';
+import type { ItemData, NotificacaoItemData } from '../../../preload/index.d';
 import DetalhesItemModal from '../components/DetalhesItemModal';
 
-type StatusItem = 'critico' | 'atencao' | 'normal';
+function converterParaNotificacao(item: ItemData): NotificacaoItemData {
+  return {
+    ...item,
+    emAlerta: true,
+    flag: 'vermelha',
+    mensagem: `Alerta: "${item.nome}" está com estoque mínimo/crítico (${item.qtdAtual}/${item.qtdMinima}).`,
+  };
+}
 
 export default function Dashboard() {
   const [itens, setItens] = useState<ItemData[]>([]);
+  const [notificacoes, setNotificacoes] = useState<NotificacaoItemData[]>([]);
   const [itemSelecionado, setItemSelecionado] = useState<ItemData | null>(null);
+  const [horarioAtualizacao, setHorarioAtualizacao] = useState<string>(() =>
+    new Date().toLocaleTimeString('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  );
 
-  // Carrega os itens reais do banco de dados SQLite.
-  const carregarItens = useCallback(async () => {
+  // Carrega os itens e as notificações de alerta do controlador via IPC.
+  const carregarDados = useCallback(async () => {
     try {
+      let listaItens: ItemData[] = [];
       if (window.api?.listarItens) {
-        const dados = await window.api.listarItens();
-        setItens(dados);
+        listaItens = await window.api.listarItens();
+        setItens(listaItens);
       }
+
+      if (window.api?.listarNotificacoes) {
+        const alertas = await window.api.listarNotificacoes();
+        setNotificacoes(alertas);
+      } else {
+        setNotificacoes(
+          listaItens
+            .filter((item) => item.qtdAtual <= item.qtdMinima)
+            .map(converterParaNotificacao)
+        );
+      }
+
+      setHorarioAtualizacao(
+        new Date().toLocaleTimeString('pt-BR', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      );
     } catch (erro) {
-      console.error('Erro ao carregar itens do Dashboard:', erro);
+      console.error('Erro ao carregar dados do Dashboard:', erro);
     }
   }, []);
 
   useEffect(() => {
-    carregarItens();
-  }, [carregarItens]);
+    carregarDados();
+  }, [carregarDados]);
 
-  // Considera em alerta todo item cuja quantidade atual seja
-  // menor ou igual à quantidade mínima cadastrada.
-  const itensEmAlerta = useMemo(() => {
-    return itens.filter((item) => item.qtdAtual <= item.qtdMinima);
-  }, [itens]);
+  // Escuta em tempo real toda notificação redirecionada para a Dashboard
+  // quando ocorre alteração em algum item.
+  useEffect(() => {
+    if (!window.api?.onNotificacaoItem) return;
 
-  // O total agora corresponde à quantidade real de itens cadastrados.
+    const cancelarInscricao = window.api.onNotificacaoItem((evento) => {
+      setNotificacoes(evento.notificacoes);
+      setHorarioAtualizacao(
+        new Date().toLocaleTimeString('pt-BR', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      );
+      if (window.api?.listarItens) {
+        window.api.listarItens().then(setItens).catch(console.error);
+      }
+    });
+
+    return cancelarInscricao;
+  }, []);
+
   const totalItensCadastrados = itens.length;
 
-  // Atualiza o item no banco e sincroniza a lista do Dashboard.
+  // Atualiza o item no banco e sincroniza automaticamente os alertas do Dashboard.
   const handleRegistrarEntrada = async (id: number, quantidade: number) => {
     try {
       const itemAtualizado = await window.api.registrarEntrada(id, quantidade);
+      await carregarDados();
 
-      setItens((itensAtuais) =>
-        itensAtuais.map((item) =>
-          item.id === id ? itemAtualizado : item
-        )
-      );
-
-      setItemSelecionado(itemAtualizado);
+      // Se foi reabastecido acima do mínimo, o alerta sai automaticamente da lista
+      if (itemAtualizado.qtdAtual > itemAtualizado.qtdMinima) {
+        setItemSelecionado(null);
+      } else {
+        setItemSelecionado(itemAtualizado);
+      }
     } catch (erro) {
       console.error('Erro ao registrar entrada:', erro);
       throw erro;
@@ -54,32 +101,12 @@ export default function Dashboard() {
   const handleRegistrarSaida = async (id: number, quantidade: number) => {
     try {
       const itemAtualizado = await window.api.registrarSaida(id, quantidade);
-
-      setItens((itensAtuais) =>
-        itensAtuais.map((item) =>
-          item.id === id ? itemAtualizado : item
-        )
-      );
-
+      await carregarDados();
       setItemSelecionado(itemAtualizado);
     } catch (erro) {
       console.error('Erro ao registrar saída:', erro);
       throw erro;
     }
-  };
-
-  const getStatus = (item: ItemData): StatusItem => {
-    if (item.qtdAtual > item.qtdMinima) {
-      return 'normal';
-    }
-
-    // Mantém a distinção visual entre crítico e atenção.
-    // Ambos contam como alertas para a regra de negócio.
-    if (item.qtdAtual <= item.qtdMinima * 0.6) {
-      return 'critico';
-    }
-
-    return 'atencao';
   };
 
   return (
@@ -91,7 +118,7 @@ export default function Dashboard() {
         </h1>
 
         <p className="mt-1 text-sm text-gray-400">
-          Monitore a integridade do estoque e as operações de suprimentos em tempo real.
+          Monitore a integridade do estoque e os alertas de quantidade mínima em tempo real.
         </p>
       </div>
 
@@ -99,10 +126,10 @@ export default function Dashboard() {
 
       {/* CARDS SUPERIORES */}
       <div className="grid w-full grid-cols-1 gap-4 md:grid-cols-3">
-        {/* ITENS ABAIXO DO MÍNIMO */}
+        {/* ITENS ABAIXO OU IGUAL AO MÍNIMO */}
         <div
           className={`relative rounded-xl border bg-white px-5 py-4 shadow-sm ${
-            itensEmAlerta.length > 0
+            notificacoes.length > 0
               ? 'border-[#ef6b5e]'
               : 'border-gray-100'
           }`}
@@ -110,28 +137,33 @@ export default function Dashboard() {
           <div className="flex items-start justify-between">
             <div>
               <p className="text-xs font-bold uppercase tracking-wide text-[#ef6255]">
-                Itens abaixo do mínimo
+                Itens em alerta (≤ mínimo)
               </p>
 
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="font-serif text-4xl font-bold leading-none text-[#ef5c4f]">
-                  {itensEmAlerta.length}
+                  {notificacoes.length}
                 </span>
 
                 <span className="text-sm font-medium text-[#ef5c4f]">
-                  {itensEmAlerta.length === 1 ? 'item' : 'itens'}
+                  {notificacoes.length === 1 ? 'item' : 'itens'}
                 </span>
               </div>
 
               <p className="mt-2 text-xs text-gray-400">
-                {itensEmAlerta.length > 0
+                {notificacoes.length > 0
                   ? 'Atenção necessária para evitar falta de estoque'
                   : 'Nenhum item precisa de reposição'}
               </p>
             </div>
 
-            <div className="flex h-9 w-9 items-center justify-center rounded-md bg-red-50 text-[#ef6255]">
-              <span className="text-xl font-bold">△</span>
+            <div
+              className="flex h-9 w-9 items-center justify-center rounded-md bg-red-50 text-red-600"
+              title="Flag vermelha de alerta de estoque mínimo"
+            >
+              <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M5 3a1 1 0 0 1 1 1v1h12.5a1 1 0 0 1 .8 1.6L16.75 10l2.55 3.4a1 1 0 0 1-.8 1.6H6v6a1 1 0 1 1-2 0V4a1 1 0 0 1 1-1z" />
+              </svg>
             </div>
           </div>
         </div>
@@ -179,10 +211,7 @@ export default function Dashboard() {
                 </span>
 
                 <span className="text-xs text-gray-500">
-                  {new Date().toLocaleTimeString('pt-BR', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
+                  {horarioAtualizacao}
                 </span>
               </div>
 
@@ -200,7 +229,7 @@ export default function Dashboard() {
 
       <div className="h-5 w-full" />
 
-      {/* BOX PRINCIPAL */}
+      {/* BOX PRINCIPAL DE NOTIFICAÇÕES / ALERTAS */}
       <div className="overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm">
         {/* CABEÇALHO DO BOX */}
         <div className="flex items-center justify-between border-b border-gray-100 px-6 py-5">
@@ -210,13 +239,21 @@ export default function Dashboard() {
             </h2>
 
             <p className="mt-1 text-xs text-gray-400">
-              Monitore os principais itens que necessitam reposição imediata.
+              Todos os itens que atingiram ou ficaram abaixo da quantidade mínima aparecem listados abaixo.
             </p>
           </div>
 
+          {notificacoes.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-bold text-red-600">
+              <svg className="h-3.5 w-3.5" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M5 3a1 1 0 0 1 1 1v1h12.5a1 1 0 0 1 .8 1.6L16.75 10l2.55 3.4a1 1 0 0 1-.8 1.6H6v6a1 1 0 1 1-2 0V4a1 1 0 0 1 1-1z" />
+              </svg>
+              {notificacoes.length} {notificacoes.length === 1 ? 'alerta ativo' : 'alertas ativos'}
+            </span>
+          )}
         </div>
 
-        {/* TABELA */}
+        {/* TABELA DE ITENS EM ALERTA */}
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
@@ -224,15 +261,13 @@ export default function Dashboard() {
                 <th className="px-6">Nome do Item</th>
                 <th className="px-4">Quantidade Atual</th>
                 <th className="px-4">Quantidade Mínima</th>
-                <th className="px-4">Status</th>
+                <th className="px-4">Notificação</th>
               </tr>
             </thead>
 
             <tbody className="divide-y divide-gray-100">
-              {itens.length > 0 ? (
-                itens.map((item) => {
-                  const status = getStatus(item);
-
+              {notificacoes.length > 0 ? (
+                notificacoes.map((item) => {
                   const unidade =
                     item.categoria === 'Carnes' ||
                     item.categoria === 'Vegetais'
@@ -241,12 +276,19 @@ export default function Dashboard() {
                         ? 'unid.'
                         : 'sacos';
 
+                  const rotuloAlerta =
+                    item.qtdAtual === 0
+                      ? 'Sem Estoque'
+                      : item.qtdAtual < item.qtdMinima
+                        ? 'Abaixo do Mínimo'
+                        : 'No Limite Mínimo';
+
                   return (
                     <tr
                       key={item.id}
                       onClick={() => setItemSelecionado(item)}
-                      title="Clique para ver detalhes e alterar a quantidade"
-                      className="h-[64px] cursor-pointer text-sm font-medium text-gray-700 transition-colors hover:bg-green-50/50"
+                      title="Clique para reabastecer ou movimentar este item"
+                      className="h-[64px] cursor-pointer border-l-4 border-l-red-500 text-sm font-medium text-gray-700 transition-colors hover:bg-red-50/40"
                     >
                       {/* NOME DO ITEM */}
                       <td className="px-6">
@@ -271,21 +313,20 @@ export default function Dashboard() {
                                   : '🌾'}
                           </div>
 
-                          <span className="whitespace-nowrap text-sm font-semibold text-gray-800">
-                            {item.nome}
-                          </span>
+                          <div className="flex flex-col">
+                            <span className="whitespace-nowrap text-sm font-semibold text-gray-800">
+                              {item.nome}
+                            </span>
+                            <span className="text-[11px] text-gray-400">
+                              {item.categoria}
+                            </span>
+                          </div>
                         </div>
                       </td>
 
                       {/* QUANTIDADE ATUAL */}
                       <td className="whitespace-nowrap px-4">
-                        <span
-                          className={
-                            item.qtdAtual <= item.qtdMinima
-                              ? 'font-bold text-red-600'
-                              : 'text-gray-600'
-                          }
-                        >
+                        <span className="rounded bg-red-50 px-2 py-1 font-bold text-red-600">
                           {item.qtdAtual} {unidade}
                         </span>
                       </td>
@@ -295,26 +336,14 @@ export default function Dashboard() {
                         {item.qtdMinima} {unidade}
                       </td>
 
-                      {/* STATUS */}
+                      {/* FLAG VERMELHA DE NOTIFICAÇÃO */}
                       <td className="px-4">
-                        {status === 'critico' && (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1.5 text-xs font-bold text-red-500">
-                            <span className="text-sm">⊗</span>
-                            Crítico
-                          </span>
-                        )}
-
-                        {status === 'atencao' && (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-600">
-                            <span className="text-sm">!</span>
-                            Atenção
-                          </span>
-                        )}
-
-                        {status === 'normal' && (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-3 py-1.5 text-xs font-bold text-green-600">
-                            <span className="text-sm">✓</span>
-                            Normal
+                        {item.flag === 'vermelha' && (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600">
+                            <svg className="h-3.5 w-3.5 flex-shrink-0 text-red-600" fill="currentColor" viewBox="0 0 24 24">
+                              <path d="M5 3a1 1 0 0 1 1 1v1h12.5a1 1 0 0 1 .8 1.6L16.75 10l2.55 3.4a1 1 0 0 1-.8 1.6H6v6a1 1 0 1 1-2 0V4a1 1 0 0 1 1-1z" />
+                            </svg>
+                            {rotuloAlerta}
                           </span>
                         )}
                       </td>
@@ -327,7 +356,9 @@ export default function Dashboard() {
                     colSpan={4}
                     className="py-12 text-center text-sm text-gray-400"
                   >
-                    Nenhum item cadastrado no estoque.
+                    {itens.length === 0
+                      ? 'Nenhum item cadastrado no estoque.'
+                      : 'Nenhum item em estado de alerta. Todos os itens estão acima da quantidade mínima.'}
                   </td>
                 </tr>
               )}

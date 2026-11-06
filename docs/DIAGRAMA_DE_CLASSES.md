@@ -61,8 +61,15 @@ classDiagram
     namespace itemControllers {
         class ControladorDeItem {
             <<controller>>
+            -notificacoesAtivas: Map~number, NotificacaoItemDTO~
+            -ouvintesNotificacao: Set~OuvinteNotificacao~
             -arredondarQtd(valor: number, casas: number) number
             -categoriaAceitaDecimal(categoria: string) boolean
+            -montarNotificacao(item: ItemModel) NotificacaoItemDTO
+            +notificacao(item: ItemModel) NotificacaoItemDTO
+            +listarNotificacoes() NotificacaoItemDTO[]
+            +aoNotificar(ouvinte: OuvinteNotificacao) Function
+            +emitirNotificacao(notificacaoAtual: NotificacaoItemDTO) void
             +listarItens() ItemModel[]
             +buscarPorId(id: number) ItemModel
             +buscarPorNome(nome: string) ItemModel
@@ -77,6 +84,19 @@ classDiagram
             +createControladorDeItem() ControladorDeItem
             +createItem(nome: string, tipo: string, qtd: number) Item
             +guardarItem(item: any) ItemModel
+        }
+
+        class NotificacaoItemDTO {
+            <<interface>>
+            +emAlerta: true
+            +flag: FlagAlerta
+            +mensagem: string
+        }
+
+        class EventoNotificacaoDTO {
+            <<interface>>
+            +notificacao: NotificacaoItemDTO
+            +notificacoes: NotificacaoItemDTO[]
         }
 
         class AtualizarQuantidadeDTO {
@@ -279,6 +299,9 @@ classDiagram
     ControladorDeItem ..> AtualizarQuantidadeDTO : usa
     ControladorDeItem ..> MovimentacaoEstoqueDTO : usa
     ControladorDeItem ..> ReferenciaItemDTO : usa
+    ControladorDeItem ..> NotificacaoItemDTO : gera alerta
+    NotificacaoItemDTO --|> ItemModel : estende
+    EventoNotificacaoDTO --> NotificacaoItemDTO : agrega
     ControladorDeItem ..> ItemModel : retorna
     ControladorDeItem ..> Item : instancia (legado)
 
@@ -311,8 +334,8 @@ classDiagram
 ### `src/controllers/`
 | Arquivo | Elementos Exportados | Papel na Arquitetura |
 | :--- | :--- | :--- |
-| [`src/controllers/itemControllers/ControladorDeItem.ts`](../src/controllers/itemControllers/ControladorDeItem.ts) | `ControladorDeItem`, `createControladorDeItem` | Valida regras de negócio de estoque (preço $\ge 0$, `qtdMinima > 0`, categorias que aceitam decimais, saldo suficiente na saída) e chama `QueryItem`. |
-| [`src/controllers/itemControllers/itemControllersDto/ItemDTO.ts`](../src/controllers/itemControllers/itemControllersDto/ItemDTO.ts) | `CATEGORIAS_ITEM`, `CategoriaItem`, `NovoItemDTO`, `AtualizarQuantidadeDTO`, `MovimentacaoEstoqueDTO`, `ReferenciaItemDTO`, `ItemModel` | Contratos de transferência de dados (DTOs) e tipos de entrada/saída do controlador de itens. |
+| [`src/controllers/itemControllers/ControladorDeItem.ts`](../src/controllers/itemControllers/ControladorDeItem.ts) | `ControladorDeItem`, `createControladorDeItem`, `NotificacaoItemDTO` | Valida regras de negócio de estoque (preço $\ge 0$, `qtdMinima > 0`, categorias que aceitam decimais, saldo suficiente na saída), avalia e emite alertas de estoque mínimo com flag vermelha (`notificacao`, `listarNotificacoes`, `aoNotificar`) e chama `QueryItem`. |
+| [`src/controllers/itemControllers/itemControllersDto/ItemDTO.ts`](../src/controllers/itemControllers/itemControllersDto/ItemDTO.ts) | `CATEGORIAS_ITEM`, `CategoriaItem`, `NovoItemDTO`, `AtualizarQuantidadeDTO`, `MovimentacaoEstoqueDTO`, `ReferenciaItemDTO`, `FlagAlerta`, `NotificacaoItemDTO`, `EventoNotificacaoDTO`, `ItemModel` | Contratos de transferência de dados (DTOs), tipos de alerta/notificação e tipos de entrada/saída do controlador de itens. |
 | [`src/controllers/usuarioControllers/ControladorDeUsuario.ts`](../src/controllers/usuarioControllers/ControladorDeUsuario.ts) | `ControladorDeUsuario`, `PERFIS`, `Perfil`, `UsuarioModel`, `NovoUsuarioInput`, `PrimeiroUsuarioInput` | Valida formato de e-mail, tamanho mínimo de senha, hash criptográfico (`scrypt`), regras de primeiro acesso e chama `QueryUsuario`. |
 | [`src/controllers/usuarioControllers/usuarioControllersDto/UsuarioDTO.ts`](../src/controllers/usuarioControllers/usuarioControllersDto/UsuarioDTO.ts) | `AutenticarUsuarioDTO`, `AtualizarCredenciaisDTO`, `NovoUsuarioInput`, `PrimeiroUsuarioInput`, `UsuarioModel`, `Perfil`, `PERFIS` | Contratos de transferência de dados (DTOs) para autenticação, cadastro e atualização de credenciais de usuários. |
 

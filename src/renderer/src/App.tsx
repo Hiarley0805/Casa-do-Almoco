@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { createHashRouter, RouterProvider, Navigate } from 'react-router-dom';
+import { createHashRouter, RouterProvider, Navigate, useNavigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
 
 // Importação das estruturas e telas
 import AppLayout from './layouts/AppLayout';
@@ -7,7 +7,7 @@ import Login from './views/Login';
 import Estoque from './views/Estoque';
 import Dashboard from './views/Dashboard';
 import Usuarios from './views/Usuarios';
-import Cardapio from './views/Cardapio';
+import CardapioPage from './views/CardapioPage';
 import Pedidos from './views/Pedidos';
 
 
@@ -16,18 +16,27 @@ import Pedidos from './views/Pedidos';
 const Historico = () => <div className="p-8"><h2 className="text-xl font-bold">Histórico de Estoque</h2></div>;
 const Financeiro = () => <div className="p-8"><h2 className="text-xl font-bold">Histórico Financeiro</h2></div>;
 
-// Variável global simples para controlar se a sessão já foi iniciada na inicialização do sistema
-let usuarioJaLogou = false;
 
 // Componente de Proteção: se o usuário não logou, manda ele de volta para a tela de login
-interface RotaProtegidaProps {
-  children: ReactNode;
-}
-function RotaProtegida({ children }: RotaProtegidaProps) {
-  if (!usuarioJaLogou) {
+function RotaProtegida({ children }: { children: React.JSX.Element }): React.JSX.Element {
+  const { usuario } = useAuth();
+  if (!usuario) {
     return <Navigate to="/login" replace />;
   }
   return children;
+}
+
+function LoginRoute(): React.JSX.Element {
+  const { entrar } = useAuth();
+  const navigate = useNavigate();
+  return (
+    <Login
+      onLoginSucesso={(usuario) => {
+        entrar(usuario);
+        navigate('/', { replace: true });
+      }}
+    />
+  );
 }
 
 export default function App() {
@@ -36,10 +45,7 @@ export default function App() {
   const router = createHashRouter([
     {
       path: '/login',
-      element: <Login onLoginSucesso={() => {
-        usuarioJaLogou = true;             // Libera o acesso definitivo ao sistema
-        window.location.hash = '#/';       // Redireciona o usuário para o Dashboard automaticamente
-      }} />,
+      element: <LoginRoute />,
     },
     {
       path: '/',
@@ -55,7 +61,7 @@ export default function App() {
         },
         {
           path: '/cardapio',
-          element: <Cardapio />,
+          element: <CardapioPage />,
         },
         {
           path: '/pedidos',
@@ -85,5 +91,9 @@ export default function App() {
     }
   ]);
 
-  return <RouterProvider router={router} />;
+  return (
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>
+  );
 }
