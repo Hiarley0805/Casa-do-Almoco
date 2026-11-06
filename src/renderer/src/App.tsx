@@ -8,7 +8,7 @@ import Estoque from './views/Estoque';
 import Dashboard from './views/Dashboard';
 import Usuarios from './views/Usuarios';
 import CardapioPage from './views/CardapioPage';
-import Pedidos from './views/Pedidos';
+import PedidosPage from './views/PedidosPage';
 
 
 
@@ -65,7 +65,7 @@ export default function App() {
         },
         {
           path: '/pedidos',
-          element: <Pedidos />,
+          element: <PedidosPage />,
         },
         {
           path: '/estoque',

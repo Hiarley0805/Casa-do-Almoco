@@ -50,11 +50,6 @@ type ItemFormulario = {
   tipo: "prato" | "avulso";
 };
 
-type DadosPedidoAtualizado = Omit<Pedido, "id" | "criadoEm"> & {
-  id: string | number;
-  criadoEm: string;
-};
-
 interface DetalhesPedidoModalProps {
   isOpen: boolean;
   pedido: Pedido | null;
