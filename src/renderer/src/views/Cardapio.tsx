@@ -32,7 +32,7 @@ interface Props {
   /** Persistência de cadastro. Retorne false se não salvar. */
   onCadastrarPrato?: (prato: Prato) => Promise<boolean | void>;
   /** Persistência de edição. Retorne false se não salvar. */
-  onAtualizarPrato?: (prato: Prato) => Promise<boolean | void>;
+  onAtualizarPrato?: (prato: Prato) => Promise<boolean | void | Prato> | boolean | void | Prato;
   /** Persistência de exclusão. Retorne false se não excluir. */
   onExcluirPrato?: (id: number | string) => Promise<boolean | void>;
 }
@@ -56,7 +56,8 @@ export default function Cardapio({
   const [cadastroAberto, setCadastroAberto] = useState(false);
   const [pratoSelecionado, setPratoSelecionado] = useState<Prato | null>(null);
   const [pratosLocais, setPratosLocais] = useState<Prato[]>(pratosRecebidos);
-  const pratos = pratosRecebidos.length > 0 ? pratosRecebidos : pratosLocais;
+  const controlado = Boolean(onCadastrarPrato || onAtualizarPrato || onExcluirPrato);
+  const pratos = controlado ? pratosRecebidos : pratosLocais;
 
   const pratosFiltrados = useMemo(() => {
     const termo = normalizar(pesquisa);
@@ -104,6 +105,10 @@ export default function Cardapio({
     if (onAtualizarPrato) {
       const salvo = await onAtualizarPrato(atualizado);
       if (salvo === false) return false;
+      if (salvo && typeof salvo === 'object') {
+        setPratoSelecionado(salvo);
+        return true;
+      }
     } else {
       setPratosLocais((atuais) =>
         atuais.map((item) => String(item.id) === String(id) ? atualizado : item),
