@@ -92,7 +92,7 @@ export default function Cardapio({
     return true;
   };
 
-  const salvarEdicao = async (pratoAtualizado: any): Promise<boolean> => {
+  const salvarEdicao = async (pratoAtualizado: Prato): Promise<boolean> => {
     const id = pratoAtualizado.id;
     const atualizado: Prato = {
       ...pratoAtualizado,
@@ -286,7 +286,10 @@ export default function Cardapio({
         } : null}
         usuarioId={usuarioId}
         onClose={() => setPratoSelecionado(null)}
-        onSave={salvarEdicao}
+        onSave={(prato) => salvarEdicao({
+          ...prato,
+          criadoPor: prato.criadoPor ?? usuarioId,
+        })}
         onDelete={excluirPrato}
       />
       </>
