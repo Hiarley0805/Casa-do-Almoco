@@ -451,6 +451,22 @@ describe('[Extra] Edição de preço do item', () => {
     expect(ControladorDeItem.buscarPorId(item.id)?.preco).toBe(20)
   })
 
+  it('rejeita preço que causaria overflow de ponto flutuante ou valor muito alto', () => {
+    const item = novoItem()
+
+    // 1e308 passa no Number.isFinite inicial, mas estoura ao multiplicar por 100
+    expect(() => ControladorDeItem.atualizarPreco(item.id, 1e308)).toThrow(
+      'O preço informado é grande demais.'
+    )
+
+    // Valor acima do teto comercial (1 milhão)
+    expect(() => ControladorDeItem.atualizarPreco(item.id, 1000001)).toThrow(
+      'O preço máximo permitido é R$ 1.000.000,00.'
+    )
+
+    expect(ControladorDeItem.buscarPorId(item.id)?.preco).toBe(20)
+  })
+
   it('rejeita item inexistente', () => {
     expect(() => ControladorDeItem.atualizarPreco(999, 10)).toThrow('Item não encontrado.')
   })

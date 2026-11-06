@@ -193,6 +193,14 @@ export const ControladorDeItem = {
     }
 
     const precoFinal = Math.round(novoPreco * 100) / 100
+
+    if (!Number.isFinite(precoFinal)) {
+      throw new Error('O preço informado é grande demais.')
+    }
+    if (precoFinal > 1000000) {
+      throw new Error('O preço máximo permitido é R$ 1.000.000,00.')
+    }
+
     const itemAtualizado = QueryItem.atualizarPreco(id, precoFinal)
     if (!itemAtualizado) {
       throw new Error('Item não encontrado.')
