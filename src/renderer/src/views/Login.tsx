@@ -1,11 +1,12 @@
 import { useState, useEffect, type FormEvent } from 'react';
+import type { UsuarioData } from '../../../preload/index.d';
 
 // Importação da imagem de fundo conforme sua especificação de pasta e nome
 import fotoRestaurante from '../assets/foto-restaurante.png';
 import CadastroUsuarioModal from '../components/CadastroUsuarioModal';
 
 interface LoginProps {
-  onLoginSucesso: () => void;
+  onLoginSucesso: (usuario: UsuarioData) => void;
 }
 
 export default function Login({ onLoginSucesso }: LoginProps) {
@@ -37,7 +38,7 @@ export default function Login({ onLoginSucesso }: LoginProps) {
     }
 
     try {
-      await window.api.autenticarUsuario(email.trim(), senha.trim());
+      const usuario = await window.api.autenticarUsuario(email.trim(), senha.trim());
 
       if (lembrarMim) {
         localStorage.setItem('casa-do-almoco:email', email.trim());
@@ -45,7 +46,7 @@ export default function Login({ onLoginSucesso }: LoginProps) {
         localStorage.removeItem('casa-do-almoco:email');
       }
 
-      onLoginSucesso();
+      onLoginSucesso(usuario);
     } catch (err) { 
       const mensagem = err instanceof Error ? err.message : 'Erro ao autenticar.';
       const match = mensagem.match(/Error: (.+)$/);
