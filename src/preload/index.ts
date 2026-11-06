@@ -14,6 +14,7 @@ const api = {
   registrarSaida: (id: number, quantidade: number) =>
     ipcRenderer.invoke('itens:saida', { id, quantidade }),
   listarNotificacoes: () => ipcRenderer.invoke('itens:notificacoes'),
+  obterUltimaAtualizacaoEstoque: () => ipcRenderer.invoke('itens:ultima-atualizacao'),
   onNotificacaoItem: (callback: (dados: unknown) => void) => {
     const listener = (_event: unknown, dados: unknown): void => callback(dados)
     ipcRenderer.on('itens:notificacao', listener)
