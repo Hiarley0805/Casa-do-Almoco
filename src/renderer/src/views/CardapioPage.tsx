@@ -13,7 +13,6 @@ function paraUnidade(unidade: string): ComponentePrato['unidade'] {
     case 'L':
     case 'ml':
     case 'unid.':
-    case 'un':
     case 'colher':
     case 'xícara':
       return unidade

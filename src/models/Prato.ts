@@ -1,4 +1,4 @@
-export const UNIDADES_PERMITIDAS = ['kg', 'g', 'L', 'ml', 'unid.'] as const
+export const UNIDADES_PERMITIDAS = ['kg', 'g', 'L', 'ml', 'unid.', 'colher', 'xícara'] as const;
 
 export interface ComponentePratoModel {
   id: number
