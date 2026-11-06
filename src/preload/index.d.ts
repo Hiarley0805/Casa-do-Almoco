@@ -54,7 +54,45 @@ export interface PrimeiroUsuarioInput {
   senha: string
 }
 
+export interface ComponentePratoData {
+  id: number
+  nome: string
+  quantidade: number
+  unidade: string
+  preco: number
+}
+
+export interface PratoData {
+  id: number
+  nome: string
+  preco: number
+  componentes: ComponentePratoData[]
+  criadoPorId: number | null
+  criadoPorNome: string
+  atualizadoPorId: number | null
+  atualizadoPorNome: string | null
+  criadoEm: string
+  atualizadoEm: string
+}
+
+export interface ComponentePratoInput {
+  nome: string
+  quantidade: number
+  unidade: string
+  preco?: number
+}
+
+export interface NovoPratoInput {
+  nome: string
+  preco: number
+  componentes: ComponentePratoInput[]
+}
+
 export interface CustomApi {
+  listarPratos: () => Promise<PratoData[]>
+  criarPrato: (dados: NovoPratoInput, usuarioId: number) => Promise<PratoData>
+  atualizarPrato: (id: number, dados: NovoPratoInput, usuarioId: number) => Promise<PratoData>
+  removerPrato: (id: number) => Promise<boolean>
   listarItens: () => Promise<ItemData[]>
   criarItem: (dados: NovoItemInput) => Promise<ItemData>
   atualizarQuantidade: (id: number, novaQtd: number) => Promise<ItemData>

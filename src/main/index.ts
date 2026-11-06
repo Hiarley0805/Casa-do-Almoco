@@ -5,6 +5,8 @@ import icon from '../../resources/icon.png?asset'
 import { initDatabase } from './database'
 import { ControladorDeItem } from '../controllers/itemControllers/ControladorDeItem'
 import { ControladorDeUsuario } from '../controllers/usuarioControllers/ControladorDeUsuario'
+import { ControladorDeCardapio } from '../controllers/cardapioControllers/ControladorDeCardapio'
+import type { NovoPratoInput } from '../models/Prato'
 import { startServer, stopServer } from '../server/server'
 
 function createWindow(): void {
@@ -120,6 +122,20 @@ app.whenReady().then(async () => {
   ipcMain.handle('usuarios:atualizar-credenciais', (_, { id, dados }) =>
     ControladorDeUsuario.atualizarCredenciais(id, dados)
   )
+
+  ipcMain.handle('cardapio:listar', () => ControladorDeCardapio.listarPratos())
+
+  ipcMain.handle('cardapio:criar', (_event, payload: { dados: NovoPratoInput; usuarioId: number }) =>
+    ControladorDeCardapio.criarPrato(payload.dados, payload.usuarioId)
+  )
+
+  ipcMain.handle(
+    'cardapio:atualizar',
+    (_event, payload: { id: number; dados: NovoPratoInput; usuarioId: number }) =>
+      ControladorDeCardapio.atualizarPrato(payload.id, payload.dados, payload.usuarioId)
+  )
+
+  ipcMain.handle('cardapio:remover', (_event, id: number) => ControladorDeCardapio.removerPrato(id))
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
