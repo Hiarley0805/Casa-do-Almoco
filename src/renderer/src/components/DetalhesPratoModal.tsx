@@ -1,14 +1,6 @@
 import { useEffect, useState } from "react";
 
-export type UnidadeComponente =
-  | "un"
-  | "unid."
-  | "g"
-  | "kg"
-  | "ml"
-  | "L"
-  | "colher"
-  | "xícara";
+export type UnidadeComponente = "unid." | "g" | "kg" | "ml" | "L" | "colher" | "xícara";
 
 export interface ComponentePrato {
   id?: string;
@@ -36,16 +28,7 @@ interface Props {
   onDelete: (id: string) => Promise<boolean | void>;
 }
 
-const unidades: UnidadeComponente[] = [
-  "un",
-  "unid.",
-  "g",
-  "kg",
-  "ml",
-  "L",
-  "colher",
-  "xícara",
-];
+const unidades: UnidadeComponente[] = ["unid.", "g", "kg", "ml", "L", "colher", "xícara"];
 
 const moeda = (valor: number) =>
   valor.toLocaleString("pt-BR", {
@@ -121,7 +104,7 @@ export default function DetalhesPratoModal({
       {
         nome: "",
         quantidade: 1,
-        unidade: "un",
+        unidade: "unid.",
         preco: 0,
       },
     ]);
