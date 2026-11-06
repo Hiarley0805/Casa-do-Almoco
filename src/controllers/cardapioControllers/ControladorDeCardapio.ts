@@ -73,7 +73,10 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
   }
 
   // Componentes (mínimo 0)
-  const componentesEntrada = Array.isArray(dados.componentes) ? dados.componentes : []
+  if (!Array.isArray(dados.componentes)) {
+    throw new Error('A lista de componentes é inválida.')
+  }
+  const componentesEntrada = dados.componentes
   const vistos = new Set<string>()
   const componentes: PratoPersistir['componentes'] = []
 
