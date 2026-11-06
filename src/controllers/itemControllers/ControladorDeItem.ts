@@ -179,6 +179,28 @@ export const ControladorDeItem = {
     return itemAtualizado
   },
 
+  atualizarPreco(id: number, novoPreco: number): ItemModel {
+    if (typeof novoPreco !== 'number' || !Number.isFinite(novoPreco)) {
+      throw new Error('O preço deve ser um número válido.')
+    }
+    if (novoPreco < 0) {
+      throw new Error('O preço não pode ser negativo.')
+    }
+
+    const itemAtual = this.buscarPorId(id)
+    if (!itemAtual) {
+      throw new Error('Item não encontrado.')
+    }
+
+    const precoFinal = Math.round(novoPreco * 100) / 100
+    const itemAtualizado = QueryItem.atualizarPreco(id, precoFinal)
+    if (!itemAtualizado) {
+      throw new Error('Item não encontrado.')
+    }
+    this.notificacao(itemAtualizado)
+    return itemAtualizado
+  },
+
   registrarEntrada(id: number, quantidade: number): ItemModel {
     const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
     if (!Number.isFinite(qtd) || qtd <= 0) {

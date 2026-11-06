@@ -107,6 +107,18 @@ export default function Estoque() {
     }
   };
 
+  // --- LOGIC DE EDIÇÃO DE PREÇO NO BANCO ---
+  const handleAtualizarPreco = async (id: number, novoPreco: number) => {
+    try {
+      const itemAtualizado = await window.api.atualizarPreco(id, novoPreco);
+      setItens((prev) => prev.map((item) => (item.id === id ? itemAtualizado : item)));
+      setItemSelecionado(itemAtualizado);
+    } catch (erro) {
+      console.error('Erro ao atualizar preço:', erro);
+      throw erro;
+    }
+  };
+
 
       return (
     <div className="p-8 w-full min-h-screen bg-gray-50 select-none relative overflow-y-auto">
@@ -292,6 +304,7 @@ export default function Estoque() {
         onClose={() => setItemSelecionado(null)}
         onEntrada={handleRegistrarEntrada}
         onSaida={handleRegistrarSaida}
+        onAtualizarPreco={handleAtualizarPreco}
       />
 
     </div>

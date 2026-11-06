@@ -76,6 +76,10 @@ app.whenReady().then(async () => {
     return ControladorDeItem.atualizarQuantidade(id, novaQtd)
   })
 
+  ipcMain.handle('itens:atualizar-preco', (_, { id, novoPreco }) => {
+    return ControladorDeItem.atualizarPreco(id, novoPreco)
+  })
+
   ipcMain.handle('itens:entrada', (_, { id, quantidade }: { id: number; quantidade: number }) => {
   return ControladorDeItem.registrarEntrada(id, quantidade)
   })

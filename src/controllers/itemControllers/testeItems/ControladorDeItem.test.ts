@@ -389,3 +389,86 @@ describe('US4 - Alertas de estoque mínimo e função notificacao', () => {
     spyNotificacao.mockRestore()
   })
 })
+
+describe('Edição de preço do item', () => {
+  beforeEach(() => {
+    getDatabase().exec('DELETE FROM itens')
+  })
+
+  const novoItem = () =>
+    ControladorDeItem.criarItem({
+      nome: 'Arroz',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 20,
+      qtdMinima: 10,
+      qtdAtual: 30
+    })
+
+  it('atualiza o preço, persiste e não altera as outras colunas', () => {
+    const item = novoItem()
+
+    const atualizado = ControladorDeItem.atualizarPreco(item.id, 25.5)
+    expect(atualizado.preco).toBe(25.5)
+
+    const lido = ControladorDeItem.buscarPorId(item.id)
+    expect(lido?.preco).toBe(25.5)
+    expect(lido?.nome).toBe('Arroz')
+    expect(lido?.categoria).toBe('Alimentos Não Perecíveis')
+    expect(lido?.qtdAtual).toBe(30)
+    expect(lido?.qtdMinima).toBe(10)
+  })
+
+  it('arredonda o preço para 2 casas decimais', () => {
+    const item = novoItem()
+    expect(ControladorDeItem.atualizarPreco(item.id, 19.999).preco).toBe(20)
+    expect(ControladorDeItem.atualizarPreco(item.id, 10.126).preco).toBe(10.13)
+  })
+
+  it('aceita preço igual a zero', () => {
+    const item = novoItem()
+    expect(ControladorDeItem.atualizarPreco(item.id, 0).preco).toBe(0)
+  })
+
+  it('rejeita preço negativo e mantém o preço antigo', () => {
+    const item = novoItem()
+    expect(() => ControladorDeItem.atualizarPreco(item.id, -1)).toThrow(
+      'O preço não pode ser negativo.'
+    )
+    expect(ControladorDeItem.buscarPorId(item.id)?.preco).toBe(20)
+  })
+
+  it('rejeita NaN, Infinity e valores que não são número (IPC não valida tipos)', () => {
+    const item = novoItem()
+    expect(() => ControladorDeItem.atualizarPreco(item.id, NaN)).toThrow(
+      'O preço deve ser um número válido.'
+    )
+    expect(() => ControladorDeItem.atualizarPreco(item.id, Infinity)).toThrow(
+      'O preço deve ser um número válido.'
+    )
+    expect(() => ControladorDeItem.atualizarPreco(item.id, '12' as any)).toThrow(
+      'O preço deve ser um número válido.'
+    )
+    expect(ControladorDeItem.buscarPorId(item.id)?.preco).toBe(20)
+  })
+
+  it('rejeita item inexistente', () => {
+    expect(() => ControladorDeItem.atualizarPreco(999, 10)).toThrow('Item não encontrado.')
+  })
+
+  it('item em alerta continua em alerta e a lista de alertas traz o preço novo', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Feijão',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 8,
+      qtdMinima: 10,
+      qtdAtual: 2
+    })
+
+    ControladorDeItem.atualizarPreco(item.id, 9.5)
+
+    const alertas = ControladorDeItem.listarNotificacoes()
+    expect(alertas).toHaveLength(1)
+    expect(alertas[0].id).toBe(item.id)
+    expect(alertas[0].preco).toBe(9.5)
+  })
+})
