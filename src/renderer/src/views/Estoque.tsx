@@ -55,6 +55,13 @@ export default function Estoque() {
   const primeiroItemExibido = totalItens === 0 ? 0 : indicePrimeiroItem + 1;
   const ultimoItemExibido = Math.min(indiceUltimoItem, totalItens);
 
+  // Após remover itens, evita ficar numa página que deixou de existir
+  useEffect(() => {
+    if (paginaAtual > 1 && paginaAtual > totalPaginas) {
+      setPaginaAtual(Math.max(totalPaginas, 1));
+    }
+  }, [paginaAtual, totalPaginas]);
+
   // --- LOGIC DE CADASTRO COM PERSISTÊNCIA NO BANCO ---
   const handleCadastrarNovoItem = async (dadosNovoItem: {
     nome: string;
@@ -115,6 +122,18 @@ export default function Estoque() {
       setItemSelecionado(itemAtualizado);
     } catch (erro) {
       console.error('Erro ao atualizar preço:', erro);
+      throw erro;
+    }
+  };
+
+  // --- LOGIC DE REMOÇÃO DE ITEM NO BANCO ---
+  const handleRemoverItem = async (id: number) => {
+    try {
+      await window.api.removerItem(id);
+      await carregarItens();
+      setItemSelecionado(null);
+    } catch (erro) {
+      console.error('Erro ao remover item:', erro);
       throw erro;
     }
   };
@@ -305,6 +324,7 @@ export default function Estoque() {
         onEntrada={handleRegistrarEntrada}
         onSaida={handleRegistrarSaida}
         onAtualizarPreco={handleAtualizarPreco}
+        onRemover={handleRemoverItem}
       />
 
     </div>

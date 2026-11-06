@@ -8,9 +8,10 @@ interface DetalhesItemModalProps {
   onEntrada: (id: number, quantidade: number) => Promise<void>;
   onSaida: (id: number, quantidade: number) => Promise<void>;
   onAtualizarPreco?: (id: number, novoPreco: number) => Promise<void>;
+  onRemover?: (id: number) => Promise<void>;
 }
 
-export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, onAtualizarPreco }: DetalhesItemModalProps) {
+export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, onAtualizarPreco, onRemover }: DetalhesItemModalProps) {
   // Estados para gerenciar o tipo de ação ('ENTRADA' ou 'SAÍDA'), valor do input e mensagens de erro
   const [tipoMovimentacao, setTipoMovimentacao] = useState<'ENTRADA' | 'SAÍDA'>('ENTRADA'); 
   const [qtdMovimentar, setQtdMovimentar] = useState('');
@@ -35,6 +36,15 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
   useEffect(() => {
     setNovoPreco(item ? String(item.preco) : '');
   }, [item?.id, item?.preco]);
+
+  // Remoção de item
+  const [confirmandoRemocao, setConfirmandoRemocao] = useState(false);
+  const [erroRemocao, setErroRemocao] = useState('');
+
+  useEffect(() => {
+    setConfirmandoRemocao(false);
+    setErroRemocao('');
+  }, [item?.id]);
 
   // Se nenhum item foi clicado na tabela, o modal não renderiza nada
   if (!item) return null
@@ -106,6 +116,19 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
       const match = mensagem.match(/Error: (.+)$/);
       if (match) mensagem = match[1];
       setErroPreco(mensagem.toUpperCase());
+    }
+  };
+
+  const handleRemover = async () => {
+    if (!onRemover) return;
+    setErroRemocao('');
+    try {
+      await onRemover(item.id);
+    } catch (err) {
+      let mensagem = err instanceof Error ? err.message : 'Erro ao remover item.';
+      const match = mensagem.match(/Error: (.+)$/);
+      if (match) mensagem = match[1];
+      setErroRemocao(mensagem.toUpperCase());
     }
   };
 
@@ -286,8 +309,52 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
         )}
         {/* FIM: Editar preço */}
 
+        {/* Confirmação de remoção do item */}
+        {onRemover && confirmandoRemocao && (
+          <div className="px-5 pb-4">
+            <div className="bg-red-50 border border-red-200 rounded-lg p-3 space-y-3">
+              <p className="text-red-600 text-[10px] font-bold uppercase tracking-wider">
+                TEM CERTEZA? ESTE ITEM SERÁ REMOVIDO DEFINITIVAMENTE DO ESTOQUE.
+              </p>
+              {erroRemocao && (
+                <p className="text-red-700 text-[10px] font-bold uppercase tracking-wider">
+                  {erroRemocao}
+                </p>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmandoRemocao(false)}
+                  className="text-xs font-semibold text-gray-500 hover:text-gray-700 transition-colors px-3 py-1.5 cursor-pointer"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRemover()}
+                  className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
+                >
+                  Confirmar remoção
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Rodapé do Modal */}
         <div className="p-4 bg-gray-50/50 border-t border-gray-100 flex items-center justify-end gap-3">
+          {onRemover && (
+            <button
+              type="button"
+              onClick={() => {
+                setErroRemocao('');
+                setConfirmandoRemocao(true);
+              }}
+              className="mr-auto text-xs font-semibold text-red-600 hover:text-red-700 transition-colors px-3 py-2 cursor-pointer"
+            >
+              Remover item
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}

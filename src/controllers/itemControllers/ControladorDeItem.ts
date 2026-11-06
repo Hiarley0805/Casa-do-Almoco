@@ -244,6 +244,16 @@ export const ControladorDeItem = {
   },
 
   removerItem(id: number): boolean {
+    const item = this.buscarPorId(id)
+    if (!item) {
+      throw new Error('Item não encontrado.')
+    }
+    if (item.qtdAtual > 0) {
+      throw new Error(
+        'Não é possível remover um item com estoque. Registre a saída de toda a quantidade antes de remover.'
+      )
+    }
+
     const removido = QueryItem.removerItem(id)
     if (removido) {
       notificacoesAtivas.delete(id)
