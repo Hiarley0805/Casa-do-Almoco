@@ -66,6 +66,36 @@ export function initDatabase(): Database.Database {
       senha VARCHAR(255) NOT NULL,
       perfil TEXT NOT NULL DEFAULT 'Funcionário' CHECK(perfil IN ('Dono', 'Funcionário'))
     );
+
+    CREATE TABLE IF NOT EXISTS cardapio_pratos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome TEXT NOT NULL CHECK(length(trim(nome)) BETWEEN 1 AND 100),
+      nome_normalizado TEXT NOT NULL UNIQUE,
+      preco REAL NOT NULL CHECK(preco > 0),
+      criado_por INTEGER REFERENCES user(id_user) ON DELETE SET NULL,
+      criado_por_nome TEXT NOT NULL,
+      atualizado_por INTEGER REFERENCES user(id_user) ON DELETE SET NULL,
+      atualizado_por_nome TEXT,
+      criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
+      atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS cardapio_componentes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      prato_id INTEGER NOT NULL REFERENCES cardapio_pratos(id) ON DELETE CASCADE,
+      nome TEXT NOT NULL CHECK(length(trim(nome)) > 0),
+      nome_normalizado TEXT NOT NULL,
+      quantidade REAL NOT NULL CHECK(quantidade > 0),
+      unidade TEXT NOT NULL,
+      preco REAL NOT NULL DEFAULT 0 CHECK(preco >= 0),
+      CONSTRAINT uq_prato_componente UNIQUE(prato_id, nome_normalizado)
+    );
+
+    CREATE TRIGGER IF NOT EXISTS trg_atualiza_prato_data
+    AFTER UPDATE ON cardapio_pratos
+    BEGIN
+      UPDATE cardapio_pratos SET atualizado_em = CURRENT_TIMESTAMP WHERE id = NEW.id;
+    END;
   `)
 
   /*
