@@ -170,7 +170,7 @@ describe('US3 - Cadastro de usuários', () => {
 // Sem isso, o sistema fica trancado sem usuário inicial.
 // ═════════════════════════════════════════════════════════════
 
-describe('US3 - Primeiro acesso', () => {
+describe('US3 - Regra Adicional (Primeiro Acesso)', () => {
   beforeEach(() => {
     getDatabase().exec('DELETE FROM user')
   })
@@ -210,7 +210,7 @@ describe('US3 - Primeiro acesso', () => {
 // Login e edição de credenciais.
 // ═════════════════════════════════════════════════════════════
 
-describe('US3 - Autenticação e credenciais', () => {
+describe('US3 - Regra Adicional (Autenticação)', () => {
   beforeEach(() => {
     getDatabase().exec('DELETE FROM user')
   })
@@ -265,7 +265,7 @@ describe('US3 - Autenticação e credenciais', () => {
   })
 })
 
-describe('Remoção de usuários', () => {
+describe('[Extra] Remoção de usuários', () => {
   beforeEach(() => {
     getDatabase().exec('DELETE FROM user')
   })

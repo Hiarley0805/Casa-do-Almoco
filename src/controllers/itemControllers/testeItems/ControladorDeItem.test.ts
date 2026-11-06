@@ -58,7 +58,7 @@ describe('US1 - Cadastro de itens no estoque', () => {
     ).toThrow('A quantidade mínima deve ser maior que zero.')
   })
 
-  it('CA3 - qtdMinima igual a zero é rejeitada', () => {
+  it('CA3.1 - qtdMinima igual a zero é rejeitada', () => {
     expect(() =>
       ControladorDeItem.criarItem({
         nome: 'Feijão',
@@ -69,7 +69,7 @@ describe('US1 - Cadastro de itens no estoque', () => {
     ).toThrow('A quantidade mínima deve ser maior que zero.')
   })
 
-  it('CA3 - qtdMinima negativa é rejeitada', () => {
+  it('CA3.2 - qtdMinima negativa é rejeitada', () => {
     expect(() =>
       ControladorDeItem.criarItem({
         nome: 'Feijão',
@@ -145,7 +145,7 @@ describe('US2 - Movimentação de estoque', () => {
     expect(ControladorDeItem.buscarPorId(id)?.qtdAtual).toBe(10)
   })
 
-  it.each([0, -5])('CA4 - quantidade %s é rejeitada', (valor) => {
+  it.each([0, -5])('CA4 - quantidade zero ou negativa é rejeitada', (valor) => {
     expect(() => ControladorDeItem.registrarEntrada(id, valor)).toThrow('maior que zero')
     expect(() => ControladorDeItem.registrarSaida(id, valor)).toThrow('maior que zero')
   })
@@ -159,7 +159,7 @@ describe('US2 - Movimentação de estoque', () => {
   })
 })
 
-describe('Validação de quantidade por categoria', () => {
+describe('[Regra Adicional] Validação de Categoria', () => {
   beforeEach(() => {
     getDatabase().exec('DELETE FROM itens')
   })
@@ -390,7 +390,7 @@ describe('US4 - Alertas de estoque mínimo e função notificacao', () => {
   })
 })
 
-describe('Edição de preço do item', () => {
+describe('[Extra] Edição de preço do item', () => {
   beforeEach(() => {
     getDatabase().exec('DELETE FROM itens')
   })
@@ -473,7 +473,7 @@ describe('Edição de preço do item', () => {
   })
 })
 
-describe('Remoção de item do estoque', () => {
+describe('[Extra] Remoção de item do estoque', () => {
   beforeEach(() => {
     getDatabase().exec('DELETE FROM itens')
   })
