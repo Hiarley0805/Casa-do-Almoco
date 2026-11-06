@@ -124,6 +124,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('usuarios:atualizar-credenciais', (_, { id, dados }) =>
     ControladorDeUsuario.atualizarCredenciais(id, dados)
   )
+  ipcMain.handle('usuarios:remover', (_, id) => ControladorDeUsuario.removerUsuario(id))
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))

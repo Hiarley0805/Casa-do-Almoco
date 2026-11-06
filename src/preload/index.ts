@@ -30,7 +30,8 @@ const api = {
   autenticarUsuario: (email: string, senha: string) =>
     ipcRenderer.invoke('usuarios:autenticar', { email, senha }),
   atualizarCredenciais: (id: number, dados: unknown) =>
-    ipcRenderer.invoke('usuarios:atualizar-credenciais', { id, dados })
+    ipcRenderer.invoke('usuarios:atualizar-credenciais', { id, dados }),
+  removerUsuario: (id: number) => ipcRenderer.invoke('usuarios:remover', id)
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

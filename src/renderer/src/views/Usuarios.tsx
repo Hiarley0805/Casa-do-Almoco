@@ -61,6 +61,17 @@ export default function Usuarios() {
       throw erro;
     }
   };
+
+  const handleRemoverUsuario = async (id: number): Promise<void> => {
+    try {
+      await window.api.removerUsuario(id);
+      await carregarUsuarios();
+      setUsuarioSelecionado(null);
+    } catch (erro) {
+      console.error('Erro ao remover usuário:', erro);
+      throw erro;
+    }
+  };
   // --- LÓGICA DE PAGINAÇÃO ---
   const [paginaAtual, setPaginaAtual] = useState(1);
   const itensPorPagina = 5;
@@ -93,6 +104,13 @@ export default function Usuarios() {
   const usuariosPaginados = usuariosFiltrados.slice(indicePrimeiroItem, indiceUltimoItem);
   const primeiroItemExibido = totalItens === 0 ? 0 : indicePrimeiroItem + 1;
   const ultimoItemExibido = Math.min(indiceUltimoItem, totalItens);
+
+  // Após remover usuários, evita ficar numa página que deixou de existir
+  useEffect(() => {
+    if (paginaAtual > 1 && paginaAtual > totalPaginas) {
+      setPaginaAtual(Math.max(totalPaginas, 1));
+    }
+  }, [paginaAtual, totalPaginas]);
 
   return (
     <div className="p-8 w-full min-h-screen bg-gray-50 select-none relative overflow-y-auto">
@@ -235,6 +253,7 @@ export default function Usuarios() {
         usuario={usuarioSelecionado}
         onClose={() => setUsuarioSelecionado(null)}
         onAtualizarCredenciais={handleAtualizarCredenciais}
+        onRemover={handleRemoverUsuario}
       />
 
     </div>

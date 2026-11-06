@@ -74,6 +74,7 @@ export interface CustomApi {
     id: number,
     dados: { email?: string; senha?: string }
   ) => Promise<UsuarioData>
+  removerUsuario: (id: number) => Promise<boolean>
 }
 
 declare global {
