@@ -66,6 +66,28 @@ export function initDatabase(): Database.Database {
       senha VARCHAR(255) NOT NULL,
       perfil TEXT NOT NULL DEFAULT 'Funcionário' CHECK(perfil IN ('Dono', 'Funcionário'))
     );
+
+    CREATE TABLE IF NOT EXISTS pedido (
+      id_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
+      mesa INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'aberto' CHECK(status IN ('aberto', 'fechado')),
+      criado_em TEXT NOT NULL,
+      fechado_em TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS item_pedido (
+      id_item_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
+      id_pedido INTEGER NOT NULL,
+      id_prato INTEGER NOT NULL,
+      quantidade INTEGER NOT NULL CHECK(quantidade > 0),
+      preco_unitario REAL NOT NULL,
+      UNIQUE (id_pedido, id_prato),
+      FOREIGN KEY (id_pedido) REFERENCES pedido(id_pedido) ON DELETE CASCADE,
+      FOREIGN KEY (id_prato) REFERENCES prato(id_prato)
+    );
+
+    CREATE UNIQUE INDEX um_pedido_aberto_por_mesa ON pedido(mesa) WHERE status = 'aberto';
+
   `)
 
   /*
