@@ -43,6 +43,37 @@ export interface PrimeiroUsuarioInput {
   senha: string
 }
 
+export type StatusPedido = 'aberto' | 'fechado'
+
+export interface ItemPedidoData {
+  pratoId: number
+  nome: string
+  precoUnitario: number
+  quantidade: number
+  subTotal: number
+}
+
+export interface ItemPedidoEntrada {
+  pratoId: number
+  quantidade: number
+}
+
+export interface PedidoData {
+  id: number
+  mesa: number
+  status: StatusPedido
+  itens: ItemPedidoData[]
+  valor: number
+  criadoEm: Date | string
+  fechadoEm?: Date | string | null
+  fechadoPor?: string | null
+}
+
+export interface FechamentoPedidoData {
+  pedido: PedidoData
+  itensEmAlerta: ItemData[]
+}
+
 export interface CustomApi {
   listarItens: () => Promise<ItemData[]>
   criarItem: (dados: NovoItemInput) => Promise<ItemData>
@@ -60,6 +91,16 @@ export interface CustomApi {
     id: number,
     dados: { email?: string; senha?: string }
   ) => Promise<UsuarioData>
+  listarPedidosAbertos: () => Promise<PedidoData[]>
+  listarPedidosFechados: () => Promise<PedidoData[]>
+  buscarPedidoPorId: (id: number) => Promise<PedidoData | null>
+  buscarPedidoAbertoPorMesa: (mesa: number) => Promise<PedidoData | null>
+  criarPedido: (mesa: number, itens: ItemPedidoEntrada[]) => Promise<PedidoData>
+  atualizarPedido: (idPedido: number, itens: ItemPedidoEntrada[]) => Promise<PedidoData>
+  fecharPedido: (
+    idPedido: number,
+    responsavelFechamento: string | number
+  ) => Promise<FechamentoPedidoData>
 }
 
 declare global {
