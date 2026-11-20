@@ -94,6 +94,7 @@ export interface CustomApi {
   registrarEntrada: (id: number, quantidade: number) => Promise<ItemData>
   registrarSaida: (id: number, quantidade: number) => Promise<ItemData>
   listarNotificacoes: () => Promise<NotificacaoItemData[]>
+  obterUltimaAtualizacaoEstoque: () => Promise<string | null>
   onNotificacaoItem: (callback: (dados: EventoNotificacaoItem) => void) => () => void
   listarUsuarios: () => Promise<UsuarioData[]>
   precisaPrimeiroAcesso: () => Promise<boolean>

@@ -11,16 +11,54 @@ function converterParaNotificacao(item: ItemData): NotificacaoItemData {
   };
 }
 
+type StatusAtualizacao = 'carregando' | 'ok' | 'erro';
+
+function mesmoDiaLocal(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+// Converte o ISO UTC vindo do backend no texto exibido no card "Última atualização de estoque".
+function descreverUltimaAtualizacao(
+  iso: string | null,
+  status: StatusAtualizacao
+): { principal: string; horario: string } {
+  if (status === 'carregando') return { principal: 'Carregando...', horario: '' };
+  if (status === 'erro') return { principal: 'Indisponível', horario: '' };
+  if (!iso) return { principal: 'Sem registros', horario: '' };
+
+  const data = new Date(iso);
+  return {
+    principal: mesmoDiaLocal(data, new Date()) ? 'Hoje' : data.toLocaleDateString('pt-BR'),
+    horario: data.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+  };
+}
+
 export default function Dashboard() {
   const [itens, setItens] = useState<ItemData[]>([]);
   const [notificacoes, setNotificacoes] = useState<NotificacaoItemData[]>([]);
   const [itemSelecionado, setItemSelecionado] = useState<ItemData | null>(null);
-  const [horarioAtualizacao, setHorarioAtualizacao] = useState<string>(() =>
-    new Date().toLocaleTimeString('pt-BR', {
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  );
+  const [ultimaAtualizacao, setUltimaAtualizacao] = useState<string | null>(null);
+  const [statusAtualizacao, setStatusAtualizacao] = useState<StatusAtualizacao>('carregando');
+
+  // Busca no banco a data/hora real da última alteração do estoque (MAX(atualizado_em)).
+  const carregarUltimaAtualizacao = useCallback(async () => {
+    if (!window.api?.obterUltimaAtualizacaoEstoque) {
+      setStatusAtualizacao((atual) => (atual === 'ok' ? atual : 'erro'));
+      return;
+    }
+    try {
+      const valor = await window.api.obterUltimaAtualizacaoEstoque();
+      setUltimaAtualizacao(valor);
+      setStatusAtualizacao('ok');
+    } catch (erro) {
+      console.error('Erro ao carregar a última atualização do estoque:', erro);
+      setStatusAtualizacao((atual) => (atual === 'ok' ? atual : 'erro'));
+    }
+  }, []);
 
   // Carrega os itens e as notificações de alerta do controlador via IPC.
   const carregarDados = useCallback(async () => {
@@ -42,16 +80,13 @@ export default function Dashboard() {
         );
       }
 
-      setHorarioAtualizacao(
-        new Date().toLocaleTimeString('pt-BR', {
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      );
+      await carregarUltimaAtualizacao();
     } catch (erro) {
       console.error('Erro ao carregar dados do Dashboard:', erro);
+      // R1: se a carga falhar antes de buscar a data, não deixar o card preso em "Carregando..."
+      setStatusAtualizacao((atual) => (atual === 'carregando' ? 'erro' : atual));
     }
-  }, []);
+  }, [carregarUltimaAtualizacao]);
 
   useEffect(() => {
     carregarDados();
@@ -64,21 +99,17 @@ export default function Dashboard() {
 
     const cancelarInscricao = window.api.onNotificacaoItem((evento) => {
       setNotificacoes(evento.notificacoes);
-      setHorarioAtualizacao(
-        new Date().toLocaleTimeString('pt-BR', {
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      );
+      void carregarUltimaAtualizacao();
       if (window.api?.listarItens) {
         window.api.listarItens().then(setItens).catch(console.error);
       }
     });
 
     return cancelarInscricao;
-  }, []);
+  }, [carregarUltimaAtualizacao]);
 
   const totalItensCadastrados = itens.length;
+  const descricaoAtualizacao = descreverUltimaAtualizacao(ultimaAtualizacao, statusAtualizacao);
 
   // Atualiza o item no banco e sincroniza automaticamente os alertas do Dashboard.
   const handleRegistrarEntrada = async (id: number, quantidade: number) => {
@@ -207,12 +238,14 @@ export default function Dashboard() {
 
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="font-serif text-3xl font-bold leading-none text-gray-800">
-                  Hoje
+                  {descricaoAtualizacao.principal}
                 </span>
 
-                <span className="text-xs text-gray-500">
-                  {horarioAtualizacao}
-                </span>
+                {descricaoAtualizacao.horario && (
+                  <span className="text-xs text-gray-500">
+                    {descricaoAtualizacao.horario}
+                  </span>
+                )}
               </div>
 
               <p className="mt-2 text-xs text-gray-400">

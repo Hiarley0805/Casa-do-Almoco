@@ -96,6 +96,10 @@ app.whenReady().then(async () => {
     return ControladorDeItem.listarNotificacoes()
   })
 
+  ipcMain.handle('itens:ultima-atualizacao', () => {
+    return ControladorDeItem.obterUltimaAtualizacaoEstoque()
+  })
+
   ControladorDeItem.aoNotificar((notificacao, notificacoes) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {

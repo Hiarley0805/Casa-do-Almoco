@@ -389,3 +389,64 @@ describe('US4 - Alertas de estoque mínimo e função notificacao', () => {
     spyNotificacao.mockRestore()
   })
 })
+
+describe('Última atualização do estoque (Dashboard)', () => {
+  beforeEach(() => {
+    getDatabase().exec('DELETE FROM itens')
+  })
+
+  const novoItem = (nome: string) =>
+    ControladorDeItem.criarItem({
+      nome,
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 10,
+      qtdMinima: 5,
+      qtdAtual: 10
+    })
+
+  const fixarData = (id: number, valor: string | null) =>
+    getDatabase().prepare('UPDATE itens SET atualizado_em = ? WHERE id = ?').run(valor, id)
+
+  it('tabela vazia retorna null', () => {
+    expect(ControladorDeItem.obterUltimaAtualizacaoEstoque()).toBeNull()
+  })
+
+  it('item recém-criado retorna ISO UTC com Z, sem deslocamento de fuso', () => {
+    novoItem('Arroz')
+
+    const resultado = ControladorDeItem.obterUltimaAtualizacaoEstoque()
+
+    expect(resultado).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+    expect(Math.abs(Date.now() - new Date(resultado as string).getTime())).toBeLessThan(60_000)
+  })
+
+  it('com datas diferentes retorna a mais recente', () => {
+    const a = novoItem('Arroz')
+    const b = novoItem('Feijão')
+    fixarData(a.id, '2026-11-01 10:00:00')
+    fixarData(b.id, '2026-11-05 14:30:00')
+
+    expect(ControladorDeItem.obterUltimaAtualizacaoEstoque()).toBe('2026-11-05T14:30:00Z')
+  })
+
+  it('valor já em ISO é devolvido sem alteração', () => {
+    const a = novoItem('Arroz')
+    fixarData(a.id, '2026-11-05T14:30:00.000Z')
+
+    expect(ControladorDeItem.obterUltimaAtualizacaoEstoque()).toBe('2026-11-05T14:30:00.000Z')
+  })
+
+  it('valor fora de formato retorna null', () => {
+    const a = novoItem('Arroz')
+    fixarData(a.id, 'data-invalida')
+
+    expect(ControladorDeItem.obterUltimaAtualizacaoEstoque()).toBeNull()
+  })
+
+  it('atualizado_em nulo retorna null', () => {
+    const a = novoItem('Arroz')
+    fixarData(a.id, null)
+
+    expect(ControladorDeItem.obterUltimaAtualizacaoEstoque()).toBeNull()
+  })
+})
