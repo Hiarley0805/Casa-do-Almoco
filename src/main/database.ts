@@ -71,7 +71,9 @@ export function initDatabase(): Database.Database {
       id_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
       mesa INTEGER NOT NULL,
       status TEXT NOT NULL DEFAULT 'aberto' CHECK(status IN ('aberto', 'fechado')),
+      valor REAL NOT NULL DEFAULT 0 CHECK(valor >= 0),
       criado_em TEXT NOT NULL,
+      fechado_por TEXT,
       fechado_em TEXT
     );
 
@@ -83,11 +85,16 @@ export function initDatabase(): Database.Database {
       preco_unitario REAL NOT NULL,
       UNIQUE (id_pedido, id_prato),
       FOREIGN KEY (id_pedido) REFERENCES pedido(id_pedido) ON DELETE CASCADE,
-      FOREIGN KEY (id_prato) REFERENCES prato(id_prato)
+      FOREIGN KEY (id_prato) REFERENCES cardapio_pratos(id)
     );
 
-    CREATE UNIQUE INDEX um_pedido_aberto_por_mesa ON pedido(mesa) WHERE status = 'aberto';
-
+    CREATE UNIQUE INDEX IF NOT EXISTS um_pedido_aberto_por_mesa ON pedido(mesa) WHERE status = 'aberto';
+    CREATE TRIGGER IF NOT EXISTS bloquear_alteracao_pedido_fechado
+    BEFORE UPDATE ON pedido
+    WHEN OLD.status = 'fechado'
+    BEGIN
+      SELECT RAISE(ABORT, 'Pedido fechado não pode ter valor ou dados alterados.');
+    END;
   `)
 
   /*

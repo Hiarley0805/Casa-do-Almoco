@@ -9,7 +9,7 @@ export interface PedidoModel {
   valor: number
   criadoEm: Date
   fechadoEm: Date | null
-  fechadoPor: number | null //id_user
+  fechadoPor: string | null 
 }
 
 export interface ItensDoPedido {
