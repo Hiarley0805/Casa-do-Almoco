@@ -28,7 +28,17 @@ const api = {
   autenticarUsuario: (email: string, senha: string) =>
     ipcRenderer.invoke('usuarios:autenticar', { email, senha }),
   atualizarCredenciais: (id: number, dados: unknown) =>
-    ipcRenderer.invoke('usuarios:atualizar-credenciais', { id, dados })
+    ipcRenderer.invoke('usuarios:atualizar-credenciais', { id, dados }),
+  listarPedidosAbertos: () => ipcRenderer.invoke('pedidos:listar-abertos'),
+  listarPedidosFechados: () => ipcRenderer.invoke('pedidos:listar-fechados'),
+  buscarPedidoPorId: (id: number) => ipcRenderer.invoke('pedidos:buscar-id', id),
+  buscarPedidoAbertoPorMesa: (mesa: number) => ipcRenderer.invoke('pedidos:buscar-aberto-mesa', mesa),
+  criarPedido: (mesa: number, itens: unknown) =>
+    ipcRenderer.invoke('pedidos:criar', { mesa, itens }),
+  atualizarPedido: (idPedido: number, itens: unknown) =>
+    ipcRenderer.invoke('pedidos:atualizar', { idPedido, itens }),
+  fecharPedido: (idPedido: number, responsavelFechamento: string | number) =>
+    ipcRenderer.invoke('pedidos:fechar', { idPedido, responsavelFechamento })
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to
