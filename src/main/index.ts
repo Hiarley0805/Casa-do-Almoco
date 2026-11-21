@@ -4,6 +4,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { initDatabase } from './database'
 import { ControladorDeItem } from '../controllers/itemControllers/ControladorDeItem'
+import { ControladorDePedido } from '../controllers/pedidoControllers/ControladorDePedido'
 import { ControladorDeUsuario } from '../controllers/usuarioControllers/ControladorDeUsuario'
 import { startServer, stopServer } from '../server/server'
 
@@ -100,6 +101,10 @@ app.whenReady().then(async () => {
     return ControladorDeItem.listarNotificacoes()
   })
 
+  ipcMain.handle('itens:ultima-atualizacao', () => {
+    return ControladorDeItem.obterUltimaAtualizacaoEstoque()
+  })
+
   ControladorDeItem.aoNotificar((notificacao, notificacoes) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
@@ -125,6 +130,20 @@ app.whenReady().then(async () => {
     ControladorDeUsuario.atualizarCredenciais(id, dados)
   )
   ipcMain.handle('usuarios:remover', (_, id) => ControladorDeUsuario.removerUsuario(id))
+
+  ipcMain.handle('pedidos:listar-abertos', () => ControladorDePedido.listarAbertos())
+  ipcMain.handle('pedidos:listar-fechados', () => ControladorDePedido.listarFechados())
+  ipcMain.handle('pedidos:buscar-id', (_, id) => ControladorDePedido.buscarPorId(id))
+  ipcMain.handle('pedidos:buscar-aberto-mesa', (_, mesa) =>
+    ControladorDePedido.buscarAbertoPorMesa(mesa)
+  )
+  ipcMain.handle('pedidos:criar', (_, { mesa, itens }) => ControladorDePedido.criarPedido(mesa, itens))
+  ipcMain.handle('pedidos:atualizar', (_, { idPedido, itens }) =>
+    ControladorDePedido.atualizarPedido(idPedido, itens)
+  )
+  ipcMain.handle('pedidos:fechar', (_, { idPedido, responsavelFechamento }) =>
+    ControladorDePedido.fecharPedido(idPedido, responsavelFechamento)
+  )
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))

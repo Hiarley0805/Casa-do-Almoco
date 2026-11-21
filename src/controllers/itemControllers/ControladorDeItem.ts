@@ -91,6 +91,19 @@ export const ControladorDeItem = {
     return QueryItem.listarItens()
   },
 
+  obterUltimaAtualizacaoEstoque(): string | null {
+    const bruto = QueryItem.buscarUltimaAtualizacao()
+    if (!bruto) return null
+
+    // O SQLite grava CURRENT_TIMESTAMP em UTC e sem fuso ("YYYY-MM-DD HH:MM:SS").
+    // Normaliza para ISO 8601 UTC para o renderer não ler como horário local.
+    const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(bruto)
+      ? bruto.replace(' ', 'T') + 'Z'
+      : bruto
+
+    return Number.isNaN(new Date(iso).getTime()) ? null : iso
+  },
+
   buscarPorId(id: number): ItemModel | null {
     return QueryItem.buscarPorId(id)
   },

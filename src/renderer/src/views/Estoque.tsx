@@ -160,7 +160,7 @@ export default function Estoque() {
           </span>
           <input
             type="text"
-            placeholder="Buscar por Nome ou Categoria"
+            placeholder="Buscar por nome"
             value={pesquisa}
             onChange={(e) => setPesquisa(e.target.value)}
             className="w-full pl-10 pr-4 py-2 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31]"
