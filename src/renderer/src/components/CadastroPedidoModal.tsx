@@ -21,6 +21,7 @@ interface CadastroPedidoModalProps {
   usuarioNome?: string;
   onClose: () => void;
   onSave: (pedido: DadosNovoPedido) => Promise<void>;
+  onAbrirPedidoExistente: (id: number) => Promise<boolean>;
 }
 
 const formatarMoeda = (valor: number) => {
@@ -40,6 +41,7 @@ export default function CadastroPedidoModal({
   usuarioNome,
   onClose,
   onSave,
+  onAbrirPedidoExistente,
 }: CadastroPedidoModalProps) {
   const [mesa, setMesa] = useState("");
   const [buscaPrato, setBuscaPrato] = useState("");
@@ -49,7 +51,9 @@ export default function CadastroPedidoModal({
   const [itens, setItens] = useState<ItemFormulario[]>([]);
 
   const [erro, setErro] = useState("");
-  const [salvando, setSalvando] = useState(false);
+  const [pedidoExistenteId, setPedidoExistenteId] = useState<number | null>(null);
+  const [acao, setAcao] = useState<"salvando" | "buscando" | null>(null);
+  const processando = acao !== null;
 
   const pratosFiltrados = useMemo(() => {
     const termo = buscaPrato.trim().toLowerCase();
@@ -94,7 +98,8 @@ export default function CadastroPedidoModal({
     setItens([]);
 
     setErro("");
-    setSalvando(false);
+    setPedidoExistenteId(null);
+    setAcao(null);
   }, [isOpen]);
 
   useEffect(() => {
@@ -184,15 +189,37 @@ export default function CadastroPedidoModal({
   };
 
   const fecharModal = () => {
-    if (salvando) {
+    if (processando) {
       return;
     }
 
     onClose();
   };
 
-  const cadastrarPedido = async () => {
+  const abrirPedidoExistente = async () => {
+    if (pedidoExistenteId === null || processando) return;
+
     setErro("");
+    setAcao("buscando");
+    try {
+      const abriu = await onAbrirPedidoExistente(pedidoExistenteId);
+      if (!abriu) {
+        setPedidoExistenteId(null);
+        setErro("Esse pedido já saiu da lista de pedidos abertos. Tente cadastrar novamente.");
+      }
+    } catch (error) {
+      setErro(
+        extrairMensagemErro(error, error instanceof Error ? error.message : "Não foi possível abrir o pedido existente.")
+      );
+    } finally {
+      setAcao(null);
+    }
+  };
+
+  const cadastrarPedido = async () => {
+    if (processando) return;
+    setErro("");
+    setPedidoExistenteId(null);
 
     const mesaNumerica = Number(mesa);
 
@@ -236,18 +263,23 @@ export default function CadastroPedidoModal({
     });
 
     try {
-      setSalvando(true);
+      setAcao("salvando");
 
       await onSave({ mesa: mesaNumerica, itens: itensPedido });
       onClose();
     } catch (error) {
-      console.error("Erro ao cadastrar pedido:", error);
-
-      setErro(
-        extrairMensagemErro(error, error instanceof Error ? error.message : "Ocorreu um erro ao cadastrar o pedido.")
+      const mensagem = extrairMensagemErro(
+        error,
+        error instanceof Error ? error.message : "Ocorreu um erro ao cadastrar o pedido."
       );
+      const id = Number(mensagem.match(/^MESA_OCUPADA:([1-9]\d*)$/)?.[1]);
+      if (Number.isSafeInteger(id)) {
+        setPedidoExistenteId(id);
+      } else {
+        setErro(mensagem);
+      }
     } finally {
-      setSalvando(false);
+      setAcao(null);
     }
   };
 
@@ -282,7 +314,7 @@ export default function CadastroPedidoModal({
           <button
             type="button"
             onClick={fecharModal}
-            disabled={salvando}
+            disabled={processando}
             className="flex h-8 w-8 items-center justify-center rounded-lg text-xl text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
             aria-label="Fechar modal"
           >
@@ -312,10 +344,11 @@ export default function CadastroPedidoModal({
                     value={mesa}
                     onChange={(event) => {
                       setMesa(event.target.value);
+                      setPedidoExistenteId(null);
                       limparErro();
                     }}
                     placeholder="Número da mesa"
-                    disabled={salvando}
+                    disabled={processando}
                     className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100"
                   />
                 </div>
@@ -341,7 +374,7 @@ export default function CadastroPedidoModal({
               </div>
 
               <SeletorItemPedido
-                desabilitado={salvando}
+                desabilitado={processando}
                 onAdicionarAvulso={adicionarItem}
               >
                 <div className="rounded-lg border border-gray-200 p-3">
@@ -364,7 +397,7 @@ export default function CadastroPedidoModal({
                           limparErro();
                         }}
                         placeholder="Digite o nome do prato..."
-                        disabled={salvando}
+                        disabled={processando}
                         className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none transition placeholder:text-gray-400 focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100"
                       />
                     </div>
@@ -387,7 +420,7 @@ export default function CadastroPedidoModal({
                           setQuantidadePrato(event.target.value);
                           limparErro();
                         }}
-                        disabled={salvando}
+                        disabled={processando}
                         className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none transition focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100"
                       />
                     </div>
@@ -411,7 +444,7 @@ export default function CadastroPedidoModal({
                               setPratoSelecionado(String(prato.id));
                               limparErro();
                             }}
-                            disabled={salvando}
+                            disabled={processando}
                             className={`flex w-full items-center justify-between gap-3 border-b border-gray-100 px-3 py-2.5 text-left last:border-b-0 ${
                               selecionado
                                 ? "bg-[#5b9e31]/10"
@@ -454,7 +487,7 @@ export default function CadastroPedidoModal({
                   <button
                     type="button"
                     onClick={adicionarPrato}
-                    disabled={salvando || !pratoAtual}
+                    disabled={processando || !pratoAtual}
                     className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-[#5b9e31] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#4a8527] disabled:cursor-not-allowed disabled:bg-gray-300"
                   >
                     <span className="text-base leading-none">+</span>
@@ -552,7 +585,7 @@ export default function CadastroPedidoModal({
                                       event.target.value
                                     )
                                   }
-                                  disabled={salvando}
+                                  disabled={processando}
                                   aria-label={`Quantidade de ${item.nome}`}
                                   className="w-full rounded border border-gray-200 px-1.5 py-1 text-center text-xs outline-none focus:border-[#5b9e31] disabled:bg-gray-100"
                                 />
@@ -570,7 +603,7 @@ export default function CadastroPedidoModal({
                                   onClick={() =>
                                     removerItem(item.identificador)
                                   }
-                                  disabled={salvando}
+                                  disabled={processando}
                                   aria-label={`Remover ${item.nome}`}
                                   title="Remover item"
                                   className="rounded-md px-1.5 py-1 text-sm text-gray-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
@@ -599,24 +632,37 @@ export default function CadastroPedidoModal({
               )}
             </section>
 
-            {/* Aviso de erro */}
-            {erro && (
-              <div
-                role="alert"
-                className="rounded-md border border-red-200 bg-red-50 px-3 py-2.5"
-              >
-                <p className="text-xs font-medium text-red-700">
-                  {erro}
-                </p>
-              </div>
-            )}
-
             <p className="text-[10px] leading-relaxed text-gray-400">
               O pedido será registrado como aberto. O estoque e o financeiro
               devem ser atualizados somente quando o pedido for fechado.
             </p>
           </div>
         </div>
+
+        {erro && pedidoExistenteId === null && (
+          <p role="alert" className="border-t border-red-200 bg-red-50 px-5 py-3 text-xs font-medium text-red-700">
+            {erro}
+          </p>
+        )}
+
+        {pedidoExistenteId !== null && (
+          <div className="border-t border-amber-200 bg-amber-50 px-5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p role="status" className="text-xs font-medium text-amber-900">
+                A mesa {mesa} já tem o pedido #{pedidoExistenteId} aberto.
+              </p>
+              <button
+                type="button"
+                onClick={abrirPedidoExistente}
+                disabled={processando}
+                className="rounded-md border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+              >
+                {acao === "buscando" ? "Buscando pedido..." : "Abrir Pedido Existente"}
+              </button>
+            </div>
+            {erro && <p role="alert" className="mt-2 text-xs text-red-700">{erro}</p>}
+          </div>
+        )}
 
         {/* Rodapé fixo */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-gray-200 bg-white px-5 py-3.5">
@@ -634,7 +680,7 @@ export default function CadastroPedidoModal({
             <button
               type="button"
               onClick={fecharModal}
-              disabled={salvando}
+              disabled={processando}
               className="rounded-md border border-gray-300 px-4 py-2 text-xs font-medium text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Cancelar
@@ -643,10 +689,10 @@ export default function CadastroPedidoModal({
             <button
               type="button"
               onClick={cadastrarPedido}
-              disabled={salvando || itens.length === 0}
+              disabled={processando || itens.length === 0}
               className="flex min-w-[145px] items-center justify-center gap-2 rounded-md bg-[#5b9e31] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#4a8527] disabled:cursor-not-allowed disabled:bg-gray-300"
             >
-              {salvando ? (
+              {acao === "salvando" ? (
                 <>
                   <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
                   Cadastrando...

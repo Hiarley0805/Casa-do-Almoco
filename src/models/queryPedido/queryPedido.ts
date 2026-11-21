@@ -8,6 +8,7 @@ import {
   type PedidoModel
 } from '../Pedido'
 import { QueryCardapio } from '../queryCardapio/queryCardapio'
+import { QueryFinanceiro } from '../queryFinanceiro/queryFinanceiro'
 import { QueryItem } from '../queryItems/queryItem'
 
 export interface PedidoRow {
@@ -72,7 +73,7 @@ function mapearPedido(row: PedidoRow, itens: ItensDoPedido[]): PedidoModel {
 }
 
 /** Recalcula e persiste o valor total apenas se o pedido ainda estiver 'aberto'. */
-function sincronizarValorPedidoAberto(idPedido: number): void {
+function sincronizarValorPedidoAberto(idPedido: number): number {
   const db = getDatabase()
   const pedido = db
     .prepare('SELECT status FROM pedido WHERE id_pedido = ?')
@@ -100,6 +101,7 @@ function sincronizarValorPedidoAberto(idPedido: number): void {
     novoValor,
     idPedido
   )
+  return novoValor
 }
 
 function validarItem(item: ItemPedidoEntrada): ItemPedidoEntrada {
@@ -382,7 +384,7 @@ export const QueryPedido = {
       }
 
       // Garante que o valor final está consolidado antes de fechar, sem alterar o valor após fechar
-      sincronizarValorPedidoAberto(idPedido)
+      const valorTotal = sincronizarValorPedidoAberto(idPedido)
 
       const resultado = db
         .prepare(
@@ -392,10 +394,13 @@ export const QueryPedido = {
         )
         .run(new Date().toISOString(), usuario, idPedido)
 
-      return resultado.changes === 1
+      if (resultado.changes !== 1) throw new Error('Não foi possível atualizar o status do pedido.')
+
+      QueryFinanceiro.registrarReceita(idPedido, valorTotal, `Fechamento do pedido #${idPedido}`)
+      return true
     })
 
-    if (!executar()) return null
+    if (!executar.immediate()) return null
     return QueryPedido.buscarPorId(idPedido)
   }
 }

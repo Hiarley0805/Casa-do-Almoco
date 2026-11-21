@@ -74,6 +74,7 @@ describe('US6 - Controlador de Pedido', () => {
   beforeEach(() => {
     const db = getDatabase()
     db.exec(`
+      DELETE FROM financeiro;
       DELETE FROM item_pedido;
       DELETE FROM pedido;
       DELETE FROM cardapio_componentes;
@@ -173,11 +174,12 @@ describe('US6 - Controlador de Pedido', () => {
     })
 
     it('impede criar segundo pedido aberto para a mesma mesa', () => {
-      ControladorDePedido.criarPedido(3, [{ pratoId: pratoRefriId, quantidade: 1 }])
+      const existente = ControladorDePedido.criarPedido(3, [{ pratoId: pratoRefriId, quantidade: 1 }])
 
       expect(() =>
         ControladorDePedido.criarPedido(3, [{ pratoId: pratoRefriId, quantidade: 2 }])
-      ).toThrow('já possui um pedido aberto')
+      ).toThrow(new Error(`MESA_OCUPADA:${obterIdPedido(existente)}`))
+      expect(ControladorDePedido.listarAbertos()).toEqual([existente])
     })
 
     it('consolida quantidades quando o mesmo prato é enviado mais de uma vez', () => {
@@ -294,6 +296,63 @@ describe('US6 - Controlador de Pedido', () => {
   })
 
   describe('Fechamento de pedido, estoque e alertas', () => {
+    it('fecha pedido e registra receita no financeiro', () => {
+      const pedido = ControladorDePedido.criarPedido(6, [
+        { pratoId: pratoRefriId, quantidade: 2 },
+        { nome: 'Molho extra', quantidade: 1, precoUnitario: 3.5 }
+      ])
+      const idPedido = obterIdPedido(pedido)
+      const consultarLancamentos = getDatabase().prepare(
+        'SELECT pedido_id, tipo, valor FROM financeiro WHERE pedido_id = ?'
+      )
+      expect(consultarLancamentos.all(idPedido)).toEqual([])
+
+      const { pedido: fechado } = ControladorDePedido.fecharPedido(idPedido, 1)
+
+      expect(fechado.status).toBe('fechado')
+      expect(fechado.valor).toBe(19.5)
+      expect(() => ControladorDePedido.fecharPedido(idPedido, 1)).toThrow('já foi fechado')
+      expect(consultarLancamentos.all(idPedido)).toEqual([
+        { pedido_id: idPedido, tipo: 'receita', valor: fechado.valor }
+      ])
+    })
+
+    it('desfaz o fechamento e a baixa de estoque se a receita falhar', () => {
+      const pedido = ControladorDePedido.criarPedido(6, [{ pratoId: pratoRefriId, quantidade: 2 }])
+      const idPedido = obterIdPedido(pedido)
+      const estoqueAntes = ControladorDeItem.buscarPorId(refriId)
+      const db = getDatabase()
+      db.exec(`
+        CREATE TEMP TRIGGER testar_falha_financeiro
+        BEFORE INSERT ON financeiro
+        BEGIN
+          SELECT RAISE(ABORT, 'Falha no financeiro para o teste');
+        END;
+      `)
+
+      try {
+        expect(() => ControladorDePedido.fecharPedido(idPedido, 1)).toThrow('Falha ao fechar o pedido')
+        expect(ControladorDePedido.buscarPorId(idPedido)).toEqual(pedido)
+        expect(ControladorDeItem.buscarPorId(refriId)).toEqual(estoqueAntes)
+        expect(db.prepare('SELECT id FROM financeiro').all()).toEqual([])
+      } finally {
+        db.exec('DROP TRIGGER testar_falha_financeiro')
+      }
+
+      expect(ControladorDePedido.fecharPedido(idPedido, 1).pedido.status).toBe('fechado')
+    })
+
+    it('mantém aberto um pedido sem valor quando a receita exige um total positivo', () => {
+      const pedido = ControladorDePedido.criarPedido(6, [
+        { nome: 'Cortesia', quantidade: 1, precoUnitario: 0 }
+      ])
+      const idPedido = obterIdPedido(pedido)
+
+      expect(() => ControladorDePedido.fecharPedido(idPedido, 1)).toThrow('maior que zero')
+      expect(ControladorDePedido.buscarPorId(idPedido)).toEqual(pedido)
+      expect(getDatabase().prepare('SELECT id FROM financeiro').all()).toEqual([])
+    })
+
     it('fecha pedido, registra responsável e data, baixa composição e dispara alerta de estoque mínimo', () => {
       // Ajusta refrigerante para que 9 unidades consumidas deixem 0 <= qtdMinima (4)
       ControladorDeItem.atualizarQuantidade(refriId, 9)

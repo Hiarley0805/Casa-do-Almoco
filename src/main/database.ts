@@ -210,6 +210,16 @@ export function initDatabase(): Database.Database {
 
     ${criarTabelaItemPedido}
 
+    CREATE TABLE IF NOT EXISTS financeiro (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      pedido_id INTEGER NOT NULL,
+      tipo TEXT NOT NULL CHECK(tipo IN ('receita', 'despesa')),
+      valor REAL NOT NULL CHECK(valor > 0),
+      descricao TEXT,
+      criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (pedido_id) REFERENCES pedido(id_pedido)
+    );
+
     CREATE UNIQUE INDEX IF NOT EXISTS um_pedido_aberto_por_mesa ON pedido(mesa) WHERE status = 'aberto';
     CREATE TRIGGER IF NOT EXISTS bloquear_alteracao_pedido_fechado
     BEFORE UPDATE ON pedido

@@ -101,6 +101,15 @@ export default function PedidosPage(): React.JSX.Element {
     aplicarPedido(criado)
   }
 
+  async function buscarPedidoExistente(id: number): Promise<Pedido | null> {
+    const pedido = await window.api.buscarPedidoPorId(id)
+    if (pedido?.status !== 'aberto') {
+      void recarregarPedidos()
+      return null
+    }
+    return aplicarPedido(pedido)
+  }
+
   async function atualizarPedido(pedido: Pedido): Promise<Pedido> {
     const atualizado = await window.api.atualizarPedido(
       Number(pedido.id),
@@ -149,6 +158,7 @@ export default function PedidosPage(): React.JSX.Element {
         pratos={pratos.map(paraPratoCardapio)}
         usuarioNome={usuario.nome}
         onCadastrarPedido={criarPedido}
+        onBuscarPedidoExistente={buscarPedidoExistente}
         onAtualizarPedido={atualizarPedido}
         onFecharPedido={fecharPedido}
         onAtualizar={recarregarPedidos}
