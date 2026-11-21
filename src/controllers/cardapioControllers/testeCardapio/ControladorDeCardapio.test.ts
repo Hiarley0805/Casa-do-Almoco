@@ -1,0 +1,185 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getDatabase } from '../../../main/database'
+import { ControladorDeCardapio } from '../ControladorDeCardapio'
+
+vi.mock('../../../main/database', async () => {
+  const Database = (await import('better-sqlite3')).default
+  const db = new Database(':memory:')
+  db.pragma('foreign_keys = ON')
+
+  db.exec(`
+    CREATE TABLE user (
+      id_user INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome VARCHAR(255) NOT NULL,
+      email VARCHAR(255) NOT NULL UNIQUE,
+      senha VARCHAR(255) NOT NULL,
+      perfil TEXT NOT NULL DEFAULT 'Funcionário' CHECK(perfil IN ('Dono', 'Funcionário'))
+    );
+
+    CREATE TABLE IF NOT EXISTS cardapio_pratos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome TEXT NOT NULL CHECK(length(trim(nome)) BETWEEN 1 AND 100),
+      nome_normalizado TEXT NOT NULL UNIQUE,
+      preco REAL NOT NULL CHECK(preco > 0),
+      criado_por INTEGER REFERENCES user(id_user) ON DELETE SET NULL,
+      criado_por_nome TEXT NOT NULL,
+      atualizado_por INTEGER REFERENCES user(id_user) ON DELETE SET NULL,
+      atualizado_por_nome TEXT,
+      criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
+      atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS cardapio_componentes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      prato_id INTEGER NOT NULL REFERENCES cardapio_pratos(id) ON DELETE CASCADE,
+      nome TEXT NOT NULL CHECK(length(trim(nome)) > 0),
+      nome_normalizado TEXT NOT NULL,
+      quantidade REAL NOT NULL CHECK(quantidade > 0),
+      unidade TEXT NOT NULL,
+      preco REAL NOT NULL DEFAULT 0 CHECK(preco >= 0),
+      CONSTRAINT uq_prato_componente UNIQUE(prato_id, nome_normalizado)
+    );
+
+    CREATE TRIGGER IF NOT EXISTS trg_atualiza_prato_data
+    AFTER UPDATE ON cardapio_pratos
+    BEGIN
+      UPDATE cardapio_pratos SET atualizado_em = CURRENT_TIMESTAMP WHERE id = NEW.id;
+    END;
+  `)
+
+  return { getDatabase: () => db, initDatabase: () => db }
+})
+
+const db = getDatabase()
+
+const base = {
+  nome: 'Feijoada',
+  preco: 25.5,
+  componentes: [{ nome: 'Feijão', quantidade: 200, unidade: 'g', preco: 0 }]
+}
+
+let ana: number
+let beto: number
+
+
+beforeEach(() => {
+  db.exec('DELETE FROM cardapio_componentes; DELETE FROM cardapio_pratos; DELETE FROM user')
+  const inserirUsuario = db.prepare(
+    "INSERT INTO user (nome, email, senha, perfil) VALUES (?, ?, ?, ?)"
+  )
+  ana = Number(inserirUsuario.run('Ana', 'ana@exemplo.com', 'hash-ana', 'Dono').lastInsertRowid)
+  beto = Number(inserirUsuario.run('Beto', 'beto@exemplo.com', 'hash-beto', 'Dono').lastInsertRowid)
+})
+
+describe('ControladorDeCardapio', () => {
+  it('cria prato com componentes e grava criador', () => {
+    const p = ControladorDeCardapio.criarPrato(base, ana)
+    expect(p.criadoPorId).toBe(ana)
+    expect(p.criadoPorNome).toBe('Ana')
+    expect(p.atualizadoPorId).toBeNull()
+    expect(p.componentes).toHaveLength(1)
+    expect(p.criadoEm).toMatch(/T.*Z$/)
+  })
+
+  it('rejeita nome duplicado ignorando caixa, acento e espaços', () => {
+    ControladorDeCardapio.criarPrato({ ...base, nome: 'Feijão' }, ana)
+    expect(() => ControladorDeCardapio.criarPrato({ ...base, nome: '  FEIJAO ' }, ana)).toThrow(
+      'Já existe um prato com este nome.'
+    )
+  })
+
+  it('rejeita nome vazio e com 101 caracteres', () => {
+    expect(() => ControladorDeCardapio.criarPrato({ ...base, nome: '   ' }, ana)).toThrow(
+      'O nome do prato é obrigatório.'
+    )
+    expect(() => ControladorDeCardapio.criarPrato({ ...base, nome: 'a'.repeat(101) }, ana)).toThrow(
+      'no máximo 100'
+    )
+  })
+
+  it.each([0, -1, NaN, 10.123])('rejeita preço inválido %s', (preco) => {
+    expect(() => ControladorDeCardapio.criarPrato({ ...base, preco }, ana)).toThrow()
+  })
+
+  it('rejeita componente com quantidade 0, unidade inválida e nome repetido', () => {
+    const c = base.componentes[0]
+    expect(() =>
+      ControladorDeCardapio.criarPrato({ ...base, componentes: [{ ...c, quantidade: 0 }] }, ana)
+    ).toThrow('maior que zero')
+    expect(() =>
+      ControladorDeCardapio.criarPrato({ ...base, componentes: [{ ...c, unidade: 'xx' }] }, ana)
+    ).toThrow('inválida')
+    expect(() =>
+      ControladorDeCardapio.criarPrato({ ...base, componentes: [c, { ...c, nome: ' feijao ' }] }, ana)
+    ).toThrow('duplicado')
+  })
+
+  it('rejeita ator inexistente', () => {
+    expect(() => ControladorDeCardapio.criarPrato(base, 9999)).toThrow('Usuário não identificado.')
+  })
+
+  it('atualizar mantém criado_por e grava atualizado_por', () => {
+    const p = ControladorDeCardapio.criarPrato(base, ana)
+    const a = ControladorDeCardapio.atualizarPrato(p.id, { ...base, preco: 30 }, beto)
+    expect(a.criadoPorNome).toBe('Ana')
+    expect(a.atualizadoPorNome).toBe('Beto')
+    expect(a.preco).toBe(30)
+  })
+
+  it('renomear para nome de outro prato falha; manter o próprio nome passa', () => {
+    ControladorDeCardapio.criarPrato({ ...base, nome: 'A' }, ana)
+    const b = ControladorDeCardapio.criarPrato({ ...base, nome: 'B' }, ana)
+    expect(() => ControladorDeCardapio.atualizarPrato(b.id, { ...base, nome: 'a' }, ana)).toThrow(
+      'Já existe um prato com este nome.'
+    )
+    expect(() => ControladorDeCardapio.atualizarPrato(b.id, { ...base, nome: 'B' }, ana)).not.toThrow()
+  })
+
+  it('remover apaga componentes (cascata)', () => {
+    const p = ControladorDeCardapio.criarPrato(base, ana)
+    expect(ControladorDeCardapio.removerPrato(p.id)).toBe(true)
+    const n = db.prepare('SELECT COUNT(*) AS n FROM cardapio_componentes').get() as { n: number }
+    expect(n.n).toBe(0)
+  })
+
+  it('apagar o usuário mantém o prato e o nome snapshot (SET NULL)', () => {
+    const p = ControladorDeCardapio.criarPrato(base, ana)
+    db.prepare('DELETE FROM user WHERE id_user = ?').run(ana)
+    const lido = ControladorDeCardapio.buscarPorId(p.id)
+    expect(lido?.criadoPorId).toBeNull()
+    expect(lido?.criadoPorNome).toBe('Ana')
+  })
+
+  it('lista ordenada por nome', () => {
+    ControladorDeCardapio.criarPrato({ ...base, nome: 'Zebra' }, ana)
+    ControladorDeCardapio.criarPrato({ ...base, nome: 'abacaxi' }, ana)
+    expect(ControladorDeCardapio.listarPratos().map((p) => p.nome)).toEqual(['abacaxi', 'Zebra'])
+  })
+
+  // --- acréscimos do revisor ---
+
+  it('atualizar substitui os componentes e devolve a lista nova', () => {
+    const p = ControladorDeCardapio.criarPrato(base, ana)
+    const a = ControladorDeCardapio.atualizarPrato(
+      p.id,
+      { ...base, componentes: [{ nome: 'Arroz', quantidade: 1, unidade: 'kg' }] },
+      ana
+    )
+    expect(a.componentes).toHaveLength(1)
+    expect(a.componentes[0].nome).toBe('Arroz')
+    expect(a.componentes[0].preco).toBe(0)
+  })
+
+  it('remover ou atualizar prato inexistente falha', () => {
+    expect(() => ControladorDeCardapio.removerPrato(999)).toThrow('Prato não encontrado.')
+    expect(() => ControladorDeCardapio.atualizarPrato(999, base, ana)).toThrow(
+      'Prato não encontrado.'
+    )
+  })
+
+  it('rejeita usuarioId que não é número inteiro (payload via IPC)', () => {
+    expect(() => ControladorDeCardapio.criarPrato(base, '1' as unknown as number)).toThrow(
+      'Usuário não identificado.'
+    )
+  })
+})

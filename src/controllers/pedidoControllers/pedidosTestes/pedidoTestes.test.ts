@@ -1,75 +1,28 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../../../main/database', async () => {
-  const Database = (await import('better-sqlite3')).default
-  const db = new Database(':memory:')
-
-  db.exec(`
-    CREATE TABLE itens (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      nome TEXT NOT NULL,
-      categoria TEXT NOT NULL,
-      preco REAL NOT NULL DEFAULT 0 CHECK(preco >= 0),
-      qtd_atual REAL NOT NULL DEFAULT 0 CHECK(qtd_atual >= 0),
-      qtd_minima REAL NOT NULL CHECK(qtd_minima > 0),
-      criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
-      atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(nome, categoria)
-    );
-
-    CREATE TABLE cardapio_pratos (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      nome TEXT NOT NULL,
-      preco REAL NOT NULL DEFAULT 0 CHECK(preco >= 0)
-    );
-
-    CREATE TABLE cardapio_componentes (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      prato_id INTEGER NOT NULL,
-      item_id INTEGER NOT NULL,
-      quantidade REAL NOT NULL CHECK(quantidade > 0),
-      FOREIGN KEY (prato_id) REFERENCES cardapio_pratos(id) ON DELETE CASCADE,
-      FOREIGN KEY (item_id) REFERENCES itens(id)
-    );
-
-    CREATE TABLE pedido (
-      id_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
-      mesa INTEGER NOT NULL,
-      status TEXT NOT NULL DEFAULT 'aberto' CHECK(status IN ('aberto', 'fechado')),
-      valor REAL NOT NULL DEFAULT 0 CHECK(valor >= 0),
-      criado_em TEXT NOT NULL,
-      fechado_por TEXT,
-      fechado_em TEXT
-    );
-
-    CREATE TABLE item_pedido (
-      id_item_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
-      id_pedido INTEGER NOT NULL,
-      id_prato INTEGER NOT NULL,
-      quantidade REAL NOT NULL CHECK(quantidade > 0),
-      preco_unitario REAL NOT NULL,
-      UNIQUE (id_pedido, id_prato),
-      FOREIGN KEY (id_pedido) REFERENCES pedido(id_pedido) ON DELETE CASCADE,
-      FOREIGN KEY (id_prato) REFERENCES cardapio_pratos(id)
-    );
-
-    CREATE UNIQUE INDEX IF NOT EXISTS um_pedido_aberto_por_mesa
-      ON pedido(mesa) WHERE status = 'aberto';
-
-    CREATE TRIGGER IF NOT EXISTS bloquear_alteracao_pedido_fechado
-    BEFORE UPDATE ON pedido
-    WHEN OLD.status = 'fechado'
-    BEGIN
-      SELECT RAISE(ABORT, 'Pedido fechado não pode ter valor ou dados alterados.');
-    END;
-  `)
-
-  return { getDatabase: () => db, initDatabase: () => db }
-})
+vi.mock('electron', () => ({ app: { getPath: () => caminhoBanco } }))
 
 import { ControladorDePedido } from '../ControladorDePedido'
 import { ControladorDeItem } from '../../itemControllers/ControladorDeItem'
-import { getDatabase } from '../../../main/database'
+import { ControladorDeCardapio } from '../../cardapioControllers/ControladorDeCardapio'
+import { getDatabase, initDatabase } from '../../../main/database'
+
+const caminhoBanco = mkdtempSync(join(tmpdir(), 'casa-do-almoco-pedidos-'))
+
+beforeAll(() => {
+  initDatabase()
+  getDatabase().prepare('INSERT INTO user (id_user, nome, email, senha) VALUES (?, ?, ?, ?)').run(
+    1, 'Caixa', 'caixa@example.com', 'hash-de-teste'
+  )
+})
+
+afterAll(() => {
+  getDatabase().close()
+  rmSync(caminhoBanco, { recursive: true, force: true })
+})
 
 const obterIdPedido = (p: unknown): number =>
   (p as { id?: number; idPedido?: number }).id ??
@@ -77,8 +30,6 @@ const obterIdPedido = (p: unknown): number =>
   0
 
 function seedCardapioEInsumos() {
-  const db = getDatabase()
-
   // Insumos no estoque via ControladorDeItem
   const carne = ControladorDeItem.criarItem({
     nome: 'Picanha',
@@ -96,25 +47,20 @@ function seedCardapioEInsumos() {
     qtdAtual: 12
   })
 
-  // Pratos no cardápio
-  const pratoCarneRes = db
-    .prepare('INSERT INTO cardapio_pratos (nome, preco) VALUES (?, ?)')
-    .run('Porção de Picanha', 65)
-  const pratoCarneId = Number(pratoCarneRes.lastInsertRowid)
+  const pratoCarne = ControladorDeCardapio.criarPrato({
+    nome: 'Porção de Picanha',
+    preco: 65,
+    componentes: [{ nome: 'picanha', quantidade: 1500, unidade: 'g' }]
+  }, 1)
 
-  const pratoRefriRes = db
-    .prepare('INSERT INTO cardapio_pratos (nome, preco) VALUES (?, ?)')
-    .run('Refrigerante', 8)
-  const pratoRefriId = Number(pratoRefriRes.lastInsertRowid)
+  const pratoRefri = ControladorDeCardapio.criarPrato({
+    nome: 'Refrigerante',
+    preco: 8,
+    componentes: [{ nome: refrigerante.nome, quantidade: 1, unidade: 'unid.' }]
+  }, 1)
 
-  // Composição dos pratos
-  db.prepare(
-    'INSERT INTO cardapio_componentes (prato_id, item_id, quantidade) VALUES (?, ?, ?)'
-  ).run(pratoCarneId, carne.id, 1.5)
-
-  db.prepare(
-    'INSERT INTO cardapio_componentes (prato_id, item_id, quantidade) VALUES (?, ?, ?)'
-  ).run(pratoRefriId, refrigerante.id, 1)
+  const pratoCarneId = pratoCarne.id
+  const pratoRefriId = pratoRefri.id
 
   return { carne, refrigerante, pratoCarneId, pratoRefriId }
 }
@@ -283,6 +229,22 @@ describe('US6 - Controlador de Pedido', () => {
       const lido = ControladorDePedido.buscarPorId(pedidoId)
       expect(lido?.status).toBe('aberto')
       expect(ControladorDeItem.buscarPorId(carneId)?.qtdAtual).toBe(10)
+    })
+
+    it('mantém o pedido aberto se o nome do componente apontar para mais de um insumo', () => {
+      ControladorDeItem.criarItem({
+        nome: 'Refrigerante Lata',
+        categoria: 'Alimentos Não Perecíveis',
+        preco: 1,
+        qtdMinima: 1,
+        qtdAtual: 20
+      })
+      const pedido = ControladorDePedido.criarPedido(8, [{ pratoId: pratoRefriId, quantidade: 2 }])
+      const id = obterIdPedido(pedido)
+
+      expect(() => ControladorDePedido.fecharPedido(id, 1)).toThrow('um único item de estoque')
+      expect(ControladorDePedido.buscarPorId(id)?.status).toBe('aberto')
+      expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
     })
 
     it('impede fechar o mesmo pedido duas vezes ou baixar estoque em duplicidade', () => {

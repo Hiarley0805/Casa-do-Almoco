@@ -356,7 +356,7 @@ export const QueryPedido = {
         if (!prato) {
           throw new Error(`Prato com ID ${item.pratoId} não encontrado no cardápio.`)
         }
-        const componentes = prato.componentes ?? []
+        const componentes = QueryCardapio.componentesParaBaixa(prato)
 
         if (!componentes.length) {
           throw new Error(`Prato "${prato.nome}" não possui composição de estoque definida.`)

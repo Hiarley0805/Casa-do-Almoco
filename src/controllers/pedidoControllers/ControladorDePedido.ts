@@ -54,7 +54,7 @@ function normalizarItens(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[] {
     // Se o prato for vendido por unidade (sem componentes decimais), bloqueia quantidade fracionada
     const componentes = prato.componentes ?? []
     const permiteDecimal = componentes.some((c) => {
-      const insumo = QueryItem.buscarPorId(c.id)
+      const insumo = QueryCardapio.buscarInsumo(c)
       return categoriaAceitaDecimal(insumo?.categoria)
     })
     if (!permiteDecimal && !Number.isInteger(qtd)) {
@@ -150,7 +150,7 @@ export const ControladorDePedido = {
       if (!prato) {
         throw new Error(`Prato "${item.nome}" não encontrado no cardápio.`)
       }
-      const componentes = prato.componentes ?? []
+      const componentes = QueryCardapio.componentesParaBaixa(prato)
       if (componentes.length === 0) {
         throw new Error(`Prato "${prato.nome}" não possui composição de estoque definida.`)
       }
