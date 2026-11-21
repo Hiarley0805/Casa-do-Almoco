@@ -8,6 +8,7 @@ export interface ItemData {
   id: number
   nome: string
   categoria: string
+  unidade: UnidadeEstoque
   tipo?: string
   preco: number
   qtdAtual: number

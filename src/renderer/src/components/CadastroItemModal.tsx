@@ -1,10 +1,14 @@
 import { useState, type FormEvent } from 'react';
-import { ERROS, validarFormulario, validarQtdPorCategoria, categoriaAceitaDecimal } from '../validators/validacaoItem';
+import { ERROS, validarFormulario, validarQtdPorUnidade } from '../validators/validacaoItem';
+import { extrairMensagemErro } from '../utils/erroIpc';
+
+import { UNIDADES_ESTOQUE, unidadeAceitaDecimal, type UnidadeEstoque } from '../../../models/Unidade';
 
 interface NovoItemPayload {
   nome: string;
   preco: number;
   categoria: string;
+  unidade: UnidadeEstoque;
   qtdAtual: number;
   qtdMinima: number;
 }
@@ -24,8 +28,10 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
   const [nome, setNome] = useState('');
   const [preco, setPreco] = useState('');
   const [categoria, setCategoria] = useState(CATEGORIA_PADRAO);
+  const [unidade, setUnidade] = useState<UnidadeEstoque>('unid.');
   const [qtdMinima, setQtdMinima] = useState('');
   const [erro, setErro] = useState('');
+  const [salvando, setSalvando] = useState(false);
 
   // Se a prop 'isOpen' for falsa, o componente não renderiza nada na tela
   if (!isOpen) return null;
@@ -34,17 +40,20 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
     setNome('');
     setPreco('');
     setCategoria(CATEGORIA_PADRAO);
+    setUnidade('unid.');
     setQtdMinima('');
     setErro('');
   };
 
   const handleCloseLimpo = () => {
+    if (salvando) return;
     limparFormulario();
     onClose();
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (salvando) return;
     setErro('');
 
     const erroValidacao = validarFormulario({ nome, preco, qtdMinima });
@@ -53,7 +62,7 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
       return;
     }
 
-    const erroQtd = validarQtdPorCategoria(qtdMinima, categoria);
+    const erroQtd = validarQtdPorUnidade(qtdMinima, unidade);
     if (erroQtd) {
       setErro(erroQtd);
       return;
@@ -63,18 +72,25 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
       nome: nome.trim(),
       preco: parseFloat(preco),
       categoria,
+      unidade,
       qtdAtual: 0,
       qtdMinima: parseFloat(qtdMinima),
     };
 
-    const sucesso = await onSave(dadosNovoItem);
-
-    if (!sucesso) {
-      setErro(ERROS.ITEM_DUPLICADO);
-      return;
+    setSalvando(true);
+    try {
+      const sucesso = await onSave(dadosNovoItem);
+      if (!sucesso) {
+        setErro(ERROS.ITEM_DUPLICADO);
+        return;
+      }
+      limparFormulario();
+      onClose();
+    } catch (error) {
+      setErro(extrairMensagemErro(error, 'Não foi possível cadastrar o item.'));
+    } finally {
+      setSalvando(false);
     }
-
-    handleCloseLimpo();
   };
 
   return (
@@ -142,17 +158,27 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
             </select>
           </div>
 
+          <label className="block space-y-1 text-[10px] font-bold uppercase tracking-wide text-gray-500">
+            Unidade
+            <select
+              value={unidade}
+              onChange={(e) => setUnidade(e.target.value as UnidadeEstoque)}
+              className="w-full rounded-lg border border-gray-200 bg-gray-50/50 px-3 py-2 text-xs font-normal text-gray-700"
+            >
+              {UNIDADES_ESTOQUE.map((opcao) => <option key={opcao} value={opcao}>{opcao}</option>)}
+            </select>
+          </label>
+
           {/* Input: Quantidade Mínima */}
           <div className="space-y-1">
             <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide">
               Quantidade mínima
             </label>
-            {/* step="any" para aceitar KG (ex: 0.5kg ou 10.5kg) */}
             <input
               type="number"
-              step={categoriaAceitaDecimal(categoria) ? 'any' : '1'}
-              min={categoriaAceitaDecimal(categoria) ? '0' : '1'}
-              placeholder={categoriaAceitaDecimal(categoria) ? 'Ex: 15 ou 10.5' : 'Ex: 15'}
+              step={unidadeAceitaDecimal(unidade) ? '0.001' : '1'}
+              min={unidadeAceitaDecimal(unidade) ? '0.001' : '1'}
+              placeholder={unidadeAceitaDecimal(unidade) ? 'Ex: 15 ou 10.5' : 'Ex: 15'}
               value={qtdMinima}
               onChange={(e) => setQtdMinima(e.target.value)}
               className={`w-full px-3 py-2 bg-gray-50/50 border rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:bg-white transition-all ${
@@ -182,6 +208,7 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
           {/* Botão associado ao form via atributo "form" (fica fora da tag <form>) */}
           <button
             type="submit"
+            disabled={salvando}
             form="form-cadastro-item"
             className="bg-[#5b9e31] hover:bg-[#4a8527] text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xs transition-colors cursor-pointer"
           >

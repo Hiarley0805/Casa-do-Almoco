@@ -2,9 +2,11 @@ import { useState } from 'react'
 import Cardapio from './Cardapio'
 import type { ComponentePrato, Prato } from './Cardapio'
 import { useAuth } from '../contexts/AuthContext'
+import AvisoFalhaLeitura from '../components/AvisoFalhaLeitura'
+import { useLeituraIpc } from '../hooks/useLeituraIpc'
 import { usePratos } from '../hooks/usePratos'
 import { extrairMensagemErro } from '../utils/erroIpc'
-import type { NovoPratoInput, PratoData } from '../../../preload/index.d'
+import type { ItemData, NovoPratoInput, PratoData } from '../../../preload/index.d'
 
 function paraUnidade(unidade: string): ComponentePrato['unidade'] {
   switch (unidade) {
@@ -13,6 +15,8 @@ function paraUnidade(unidade: string): ComponentePrato['unidade'] {
     case 'L':
     case 'ml':
     case 'unid.':
+    case 'sacos':
+    case 'caixas':
     case 'colher':
     case 'xícara':
       return unidade
@@ -28,6 +32,7 @@ function paraPrato(p: PratoData): Prato {
     preco: p.preco,
     componentes: p.componentes.map((c) => ({
       id: String(c.id),
+      itemId: c.itemId,
       nome: c.nome,
       quantidade: c.quantidade,
       unidade: paraUnidade(c.unidade),
@@ -44,18 +49,23 @@ function paraEntrada(prato: Prato): NovoPratoInput {
     nome: prato.nome,
     preco: prato.preco,
     componentes: prato.componentes.map((c) => ({
+      itemId: c.itemId,
       nome: c.nome,
       quantidade: c.quantidade,
-      unidade: c.unidade,
-      preco: c.preco ?? 0
+      unidade: c.unidade
     }))
   }
 }
+
+const listarInsumos = () => window.api.listarItens()
 
 export default function CardapioPage(): React.JSX.Element {
   const { usuario } = useAuth()
   const { pratos, carregando, erro, recarregar } = usePratos()
   const [erroOperacao, setErroOperacao] = useState<string | null>(null)
+  const {
+    valor: insumos, erro: erroEstoque, carregando: carregandoEstoque, recarregar: recarregarEstoque
+  } = useLeituraIpc<ItemData[]>(listarInsumos, [], 'Não foi possível carregar os ingredientes do estoque.')
 
   if (!usuario) return <></> // RotaProtegida já impede; guarda de tipo
 
@@ -95,17 +105,15 @@ export default function CardapioPage(): React.JSX.Element {
     }
   }
 
-  const mensagemErro = erroOperacao ?? erro
-
   return (
     <div>
       {/* R2: fixo e acima do overlay dos modais (z-[100]), para o erro de duplicidade ser visível */}
-      {mensagemErro && (
+      {erroOperacao && (
         <div
           role="alert"
           className="fixed left-1/2 top-4 z-[100] flex w-full max-w-lg -translate-x-1/2 items-start justify-between gap-3 rounded-md bg-red-100 px-4 py-2 text-sm text-red-700 shadow-lg"
         >
-          <span>{mensagemErro}</span>
+          <span>{erroOperacao}</span>
           <button
             type="button"
             aria-label="Fechar aviso"
@@ -116,11 +124,14 @@ export default function CardapioPage(): React.JSX.Element {
           </button>
         </div>
       )}
-      {carregando ? (
+      {erro && <AvisoFalhaLeitura mensagem={erro} onTentarNovamente={recarregar} />}
+      {erroEstoque && <AvisoFalhaLeitura mensagem={erroEstoque} onTentarNovamente={recarregarEstoque} />}
+      {carregando || carregandoEstoque ? (
         <p className="p-6 text-sm text-gray-500">Carregando cardápio...</p>
       ) : (
         <Cardapio
           pratos={pratos.map(paraPrato)}
+          insumos={insumos}
           usuarioId={String(usuario.id)}
           onCadastrarPrato={cadastrar}
           onAtualizarPrato={atualizar}

@@ -1,8 +1,14 @@
-import { useState, useEffect, useCallback } from 'react';
+import type { UnidadeEstoque } from '../../../models/Unidade';
+import { useState, useEffect } from 'react';
 import type { ItemData } from '../../../preload/index.d';
 import CadastroItemModal from '../components/CadastroItemModal';
 import DetalhesItemModal from '../components/DetalhesItemModal';
 import PesquisaEstoque from '../validators/pesquisaEstoque';
+
+import AvisoFalhaLeitura from '../components/AvisoFalhaLeitura';
+import { useLeituraIpc } from '../hooks/useLeituraIpc';
+
+const listarItens = () => window.api.listarItens();
 
 export default function Estoque() {
   // --- ESTADOS DA TELA ---
@@ -10,25 +16,10 @@ export default function Estoque() {
   const [categoriaFiltro, setCategoriaFiltro] = useState('Todas as Categorias');
   
   // Itens vindos do banco SQLite via IPC
-  const [itens, setItens] = useState<ItemData[]>([]);
+  const { valor: itens, aplicarValor: setItens, carregando, erro: erroLista, recarregar: carregarItens } =
+    useLeituraIpc<ItemData[]>(listarItens, [], 'Não foi possível carregar o estoque.');
   const [isCadastroAberto, setIsCadastroAberto] = useState(false);
   const [itemSelecionado, setItemSelecionado] = useState<ItemData | null>(null);
-
-  // Carrega itens do banco de dados SQLite
-  const carregarItens = useCallback(async () => {
-    try {
-      if (window.api?.listarItens) {
-        const dados = await window.api.listarItens();
-        setItens(dados);
-      }
-    } catch (err) {
-      console.error('Erro ao carregar itens do banco SQLite:', err);
-    }
-  }, []);
-
-  useEffect(() => {
-    carregarItens();
-  }, [carregarItens]);
 
   // --- LOGIC DE PAGINAÇÃO: ESTADOS ---
   const [paginaAtual, setPaginaAtual] = useState(1);
@@ -67,28 +58,14 @@ export default function Estoque() {
     nome: string;
     preco: number;
     categoria: string;
+    unidade: UnidadeEstoque;
     qtdAtual: number;
     qtdMinima: number;
   }): Promise<boolean> => {
-    try {
-      if (window.api?.criarItem) {
-        await window.api.criarItem(dadosNovoItem);
-        await carregarItens();
-        return true;
-      } else {
-        // Fallback local caso executado fora do Electron
-        const nomeDuplicado = itens.some(
-          (item) => item.nome.toLowerCase().trim() === dadosNovoItem.nome.toLowerCase().trim()
-        );
-        if (nomeDuplicado) return false;
-        const itemFinalizado: ItemData = { id: Date.now(), ...dadosNovoItem };
-        setItens([itemFinalizado, ...itens]);
-        return true;
-      }
-    } catch (erro) {
-      console.error('Erro ao cadastrar novo item:', erro);
-      return false;
-    }
+    const criado = await window.api.criarItem(dadosNovoItem);
+    setItens((atuais) => [criado, ...atuais.filter((item) => item.id !== criado.id)]);
+    void carregarItens();
+    return true;
   };
 
   // --- LOGIC DE ATUALIZAÇÃO DE QUANTIDADE NO BANCO ---
@@ -126,21 +103,24 @@ export default function Estoque() {
     }
   };
 
-  // --- LOGIC DE REMOÇÃO DE ITEM NO BANCO ---
+  const handleAtualizarUnidade = async (id: number, unidade: UnidadeEstoque) => {
+    const atualizado = await window.api.atualizarUnidade(id, unidade);
+    setItens((atuais) => atuais.map((item) => item.id === id ? atualizado : item));
+    setItemSelecionado(atualizado);
+  };
+
   const handleRemoverItem = async (id: number) => {
-    try {
-      await window.api.removerItem(id);
-      await carregarItens();
-      setItemSelecionado(null);
-    } catch (erro) {
-      console.error('Erro ao remover item:', erro);
-      throw erro;
-    }
+    await window.api.removerItem(id);
+    await carregarItens();
+    setItemSelecionado(null);
   };
 
 
-      return (
+  if (carregando) return <p role="status" className="p-8 text-gray-600">Carregando estoque…</p>;
+
+  return (
     <div className="p-8 w-full min-h-screen bg-gray-50 select-none relative overflow-y-auto">
+      {erroLista && <AvisoFalhaLeitura mensagem={erroLista} onTentarNovamente={carregarItens} />}
       
       {/* TÍTULO DA TELA */}
       <div>
@@ -245,11 +225,11 @@ export default function Estoque() {
                     <td className="px-4 text-gray-500 whitespace-nowrap">{item.categoria}</td>
                     <td className="px-4 whitespace-nowrap">
                       <span className={item.qtdAtual <= item.qtdMinima ? 'text-red-600 font-bold bg-red-50 px-2 py-1 rounded' : 'text-gray-700'}>
-                        {item.qtdAtual} {item.categoria === 'Carnes' || item.categoria === 'Vegetais' ? 'kg' : item.categoria === 'Bebidas' ? 'unid.' : 'sacos'}
+                        {item.qtdAtual} {item.unidade}
                       </span>
                     </td>
                     <td className="px-4 text-gray-400 whitespace-nowrap">
-                      {item.qtdMinima} {item.categoria === 'Carnes' || item.categoria === 'Vegetais' ? 'kg' : item.categoria === 'Bebidas' ? 'unid.' : 'sacos'}
+                      {item.qtdMinima} {item.unidade}
                     </td>
                   </tr>
                 ))
@@ -324,6 +304,7 @@ export default function Estoque() {
         onEntrada={handleRegistrarEntrada}
         onSaida={handleRegistrarSaida}
         onAtualizarPreco={handleAtualizarPreco}
+        onAtualizarUnidade={handleAtualizarUnidade}
         onRemover={handleRemoverItem}
       />
 

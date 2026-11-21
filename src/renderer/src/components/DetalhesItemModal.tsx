@@ -1,6 +1,7 @@
-import { useState, useEffect, type FormEvent } from 'react';
+import { useState, useEffect, useId, type FormEvent } from 'react';
 import type { ItemData } from '../../../preload/index.d';
-import { categoriaAceitaDecimal } from '../validators/validacaoItem';
+import { UNIDADES_ESTOQUE, unidadeAceitaDecimal, type UnidadeEstoque } from '../../../models/Unidade';
+import { extrairMensagemErro } from '../utils/erroIpc';
 
 interface DetalhesItemModalProps {
   item: ItemData | null;
@@ -8,14 +9,16 @@ interface DetalhesItemModalProps {
   onEntrada: (id: number, quantidade: number) => Promise<void>;
   onSaida: (id: number, quantidade: number) => Promise<void>;
   onAtualizarPreco?: (id: number, novoPreco: number) => Promise<void>;
+  onAtualizarUnidade?: (id: number, unidade: UnidadeEstoque) => Promise<void>;
   onRemover?: (id: number) => Promise<void>;
 }
 
-export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, onAtualizarPreco, onRemover }: DetalhesItemModalProps) {
+export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, onAtualizarPreco, onAtualizarUnidade, onRemover }: DetalhesItemModalProps) {
   // Estados para gerenciar o tipo de ação ('ENTRADA' ou 'SAÍDA'), valor do input e mensagens de erro
   const [tipoMovimentacao, setTipoMovimentacao] = useState<'ENTRADA' | 'SAÍDA'>('ENTRADA'); 
   const [qtdMovimentar, setQtdMovimentar] = useState('');
   const [erro, setErro] = useState('');
+  const [movimentando, setMovimentando] = useState(false);
 
   // Limpa os campos de erro e quantidade sempre que o item focado mudar
   useEffect(() => {
@@ -37,6 +40,16 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
     setNovoPreco(item ? String(item.preco) : '');
   }, [item?.id, item?.preco]);
 
+  const [unidade, setUnidade] = useState<UnidadeEstoque>('unid.');
+  const [erroUnidade, setErroUnidade] = useState('');
+  const [salvandoUnidade, setSalvandoUnidade] = useState(false);
+  const unidadeId = useId();
+
+  useEffect(() => {
+    setUnidade(item?.unidade ?? 'unid.');
+    setErroUnidade('');
+  }, [item?.id, item?.unidade]);
+
   // Remoção de item
   const [confirmandoRemocao, setConfirmandoRemocao] = useState(false);
   const [erroRemocao, setErroRemocao] = useState('');
@@ -49,15 +62,12 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
   // Se nenhum item foi clicado na tabela, o modal não renderiza nada
   if (!item) return null
 
-  // FUNÇÃO AUXILIAR: Define dinamicamente o sufixo de medida baseado na categoria
-  const obterUnidadeDeMedida = (categoriaItem: string) => {
-    if (categoriaItem === 'Carnes' || categoriaItem === 'Vegetais') return 'kg';
-    if (categoriaItem === 'Bebidas') return 'unid.';
-    return 'sacos'; // Alimentos Não Perecíveis / Padrão
-  };
+  const unidadeAlterada = unidade !== item.unidade;
+  const descricaoUnidadeId = `${unidadeId}-descricao`;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (movimentando) return;
     setErro('');
 
     const valorMovimentar = parseFloat(qtdMovimentar)
@@ -68,12 +78,12 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
       return
     }
 
-    if (!categoriaAceitaDecimal(item.categoria) && !Number.isInteger(valorMovimentar)) {
-      setErro('ESSA CATEGORIA NÃO ACEITA QUANTIDADE DECIMAL. USE UM NÚMERO INTEIRO.');
+    if (!unidadeAceitaDecimal(item.unidade) && !Number.isInteger(valorMovimentar)) {
+      setErro('ESSA UNIDADE NÃO ACEITA QUANTIDADE DECIMAL. USE UM NÚMERO INTEIRO.');
       return;
     }
 
-    // Chama o backend — ele valida "saída > estoque"
+    setMovimentando(true);
     try {
       if (tipoMovimentacao === 'ENTRADA') {
         await onEntrada(item.id, valorMovimentar);
@@ -86,6 +96,8 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
       const match = mensagem.match(/Error: (.+)$/);
       if (match) mensagem = match[1];
       setErro(mensagem.toUpperCase());
+    } finally {
+      setMovimentando(false);
     }
   };
 
@@ -119,16 +131,26 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
     }
   };
 
+  const handleSalvarUnidade = async () => {
+    if (!onAtualizarUnidade || salvandoUnidade || !unidadeAlterada) return;
+    setErroUnidade('');
+    setSalvandoUnidade(true);
+    try {
+      await onAtualizarUnidade(item.id, unidade);
+    } catch (error) {
+      setErroUnidade(extrairMensagemErro(error, error instanceof Error ? error.message : 'Erro ao atualizar a unidade.'));
+    } finally {
+      setSalvandoUnidade(false);
+    }
+  };
+
   const handleRemover = async () => {
     if (!onRemover) return;
     setErroRemocao('');
     try {
       await onRemover(item.id);
     } catch (err) {
-      let mensagem = err instanceof Error ? err.message : 'Erro ao remover item.';
-      const match = mensagem.match(/Error: (.+)$/);
-      if (match) mensagem = match[1];
-      setErroRemocao(mensagem.toUpperCase());
+      setErroRemocao(extrairMensagemErro(err, err instanceof Error ? err.message : 'Erro ao remover item.'));
     }
   };
 
@@ -177,9 +199,8 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
               <span className="block text-[10px] font-bold text-gray-400 uppercase">
                 Quantidade Atual
               </span>
-              {/* MELHORIA 1: Sufixo de quilos ou sacos dinâmico conforme a categoria */}
               <span className={`text-sm font-bold ${item.qtdAtual <= item.qtdMinima ? 'text-red-600' : 'text-gray-700'}`}>
-                {item.qtdAtual} {obterUnidadeDeMedida(item.categoria)}
+                {item.qtdAtual} {item.unidade}
               </span>
             </div>
           </div>
@@ -225,13 +246,12 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
             {/* Input Numérico de Unidades */}
             <div>
               <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">
-                Quantidade a movimentar ({obterUnidadeDeMedida(item.categoria)})
+                Quantidade a movimentar ({item.unidade})
               </label>
-              {/* MELHORIA 3: step="any" adicionado para não quebrar com quilos quebrados (ex: 2.5) */}
               <input
                 type="number"
-                step={categoriaAceitaDecimal(item.categoria) ? 'any' : '1'}
-                placeholder={categoriaAceitaDecimal(item.categoria) ? 'Ex: 10 ou 1.5' : 'Ex: 10'}
+                step={unidadeAceitaDecimal(item.unidade) ? '0.001' : '1'}
+                placeholder={unidadeAceitaDecimal(item.unidade) ? 'Ex: 10 ou 1.5' : 'Ex: 10'}
                 value={qtdMovimentar}
                 onChange={(e) => setQtdMovimentar(e.target.value)}
                 className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
@@ -239,10 +259,48 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
             </div>
           </div>
 
-          {/* Mensagem de Alerta Operacional */}
-          <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 text-orange-700 text-[10px] font-bold uppercase tracking-wider">
-            A QUANTIDADE ATUAL NO REFEITÓRIO É REDUZIDA PARA QUALQUER AÇÃO DE DATA
-          </div>
+          {onAtualizarUnidade && (
+            <div className="space-y-2 rounded-xl border border-gray-200 p-4">
+              <label htmlFor={unidadeId} className="block text-xs font-bold text-gray-700">
+                Unidade do estoque
+              </label>
+              <div className="flex items-center gap-2">
+                <select
+                  id={unidadeId}
+                  value={unidade}
+                  onChange={(e) => {
+                    setUnidade(e.target.value as UnidadeEstoque);
+                    setErroUnidade('');
+                  }}
+                  disabled={salvandoUnidade}
+                  aria-invalid={Boolean(erroUnidade)}
+                  aria-describedby={erroUnidade || unidadeAlterada ? descricaoUnidadeId : undefined}
+                  className={`h-9 min-w-0 flex-1 rounded-lg border bg-white px-3 text-sm text-gray-800 ${
+                    erroUnidade ? 'border-red-400' : 'border-gray-200'
+                  }`}
+                >
+                  {UNIDADES_ESTOQUE.map((opcao) => <option key={opcao} value={opcao}>{opcao}</option>)}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleSalvarUnidade}
+                  disabled={salvandoUnidade || !unidadeAlterada}
+                  className="h-9 shrink-0 rounded-lg bg-[#5b9e31] px-3 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  Salvar unidade
+                </button>
+              </div>
+              {erroUnidade ? (
+                <p id={descricaoUnidadeId} role="alert" className="rounded-md bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-800">
+                  {erroUnidade}
+                </p>
+              ) : unidadeAlterada && (
+                <p id={descricaoUnidadeId} className="text-xs leading-relaxed text-gray-600">
+                  O saldo, o mínimo e o preço mantêm os valores cadastrados. Confira se correspondem à nova unidade.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Caixa de Erro Dinâmica */}
           {erro && (
@@ -365,6 +423,7 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
           <button
             type="button"
             onClick={handleSubmit}
+            disabled={movimentando}
             className="bg-[#5b9e31] hover:bg-[#4a8527] text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xs transition-colors cursor-pointer"
           >
             Salvar Operação

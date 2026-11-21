@@ -1,0 +1,41 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import CustoIngredientePrato from './CustoIngredientePrato'
+import { selecionarInsumo, validarComponentes } from '../utils/componentesPrato'
+import type { ItemData } from '../../../preload/index.d'
+
+describe('componentes nos modais do Cardápio', () => {
+  const insumo: ItemData = {
+    id: 1, nome: 'Feijão', categoria: 'Alimentos Não Perecíveis',
+    unidade: 'kg', preco: 0, qtdAtual: 5, qtdMinima: 1
+  }
+
+  it('valida o cadastro com ingrediente selecionado sem preço manual', () => {
+    const novo = selecionarInsumo({ nome: '', quantidade: '', unidade: 'unid.' }, insumo)
+    expect(validarComponentes([{ ...novo, quantidade: '250', unidade: 'g' }], true)).toEqual([
+      { id: undefined, itemId: 1, nome: 'Feijão', quantidade: 250, unidade: 'g' }
+    ])
+    expect(() => validarComponentes([{ ...novo, quantidade: '0' }], true)).toThrow('maior que zero')
+  })
+
+  it('edita a quantidade de um ingrediente legado sem reenviar o custo cadastrado', () => {
+    const [componente] = validarComponentes([
+      { id: '42', nome: 'Feijão', quantidade: '1,25', unidade: 'kg', preco: 12.5 }
+    ])
+    expect(componente.quantidade).toBe(1.25)
+    expect(componente).not.toHaveProperty('preco')
+  })
+
+  it('exibe o custo por unidade do estoque e o custo legado em modo somente leitura', () => {
+    const vinculado = renderToStaticMarkup(createElement(CustoIngredientePrato, { insumo }))
+    expect(vinculado).toContain('Custo no estoque')
+    expect(vinculado).toContain('0,00')
+    expect(vinculado).toContain('/ kg')
+    expect(vinculado).not.toContain('<input')
+
+    const legado = renderToStaticMarkup(createElement(CustoIngredientePrato, { precoRegistrado: 12.5 }))
+    expect(legado).toContain('Custo registrado')
+    expect(legado).toContain('12,50')
+  })
+})

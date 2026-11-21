@@ -1,14 +1,18 @@
 import { useEffect, useState } from "react";
 
-export type UnidadeComponente = "unid." | "g" | "kg" | "ml" | "L" | "colher" | "xícara";
-
-export interface ComponentePrato {
-  id?: string;
-  nome: string;
-  quantidade: number;
-  unidade: UnidadeComponente;
-  preco: number;
-}
+import type { ItemData } from '../../../preload/index.d';
+import type { UnidadeComponente } from '../../../models/Prato';
+import type { ComponentePrato } from '../views/Cardapio';
+import CustoIngredientePrato from './CustoIngredientePrato';
+import SeletorIngredientePrato from './SeletorIngredientePrato';
+import {
+  normalizarPrecoDigitado,
+  opcoesUnidade,
+  parseDecimal,
+  selecionarInsumo,
+  validarComponentes,
+  type ComponenteFormulario,
+} from '../utils/componentesPrato';
 
 export interface Prato {
   id: string;
@@ -23,12 +27,11 @@ interface Props {
   isOpen: boolean;
   prato: Prato | null;
   usuarioId: string;
+  insumos: ItemData[];
   onClose: () => void;
   onSave: (prato: Prato) => Promise<boolean | void>;
   onDelete: (id: string) => Promise<boolean | void>;
 }
-
-const unidades: UnidadeComponente[] = ["unid.", "g", "kg", "ml", "L", "colher", "xícara"];
 
 const moeda = (valor: number) =>
   valor.toLocaleString("pt-BR", {
@@ -36,16 +39,16 @@ const moeda = (valor: number) =>
     currency: "BRL",
   });
 
-const decimal = (valor: string) =>
-  Number(valor.trim().replace(",", "."));
-
-const normalizar = (valor: string) =>
-  valor.trim().replace(/\s+/g, " ").toLocaleLowerCase("pt-BR");
+const paraFormulario = (item: ComponentePrato): ComponenteFormulario => ({
+  ...item,
+  quantidade: String(item.quantidade).replace(".", ","),
+});
 
 export default function DetalhesPratoModal({
   isOpen,
   prato,
   usuarioId,
+  insumos,
   onClose,
   onSave,
   onDelete,
@@ -56,7 +59,7 @@ export default function DetalhesPratoModal({
   const [nome, setNome] = useState("");
   const [preco, setPreco] = useState("");
 
-  const [componentes, setComponentes] = useState<ComponentePrato[]>([]);
+  const [componentes, setComponentes] = useState<ComponenteFormulario[]>([]);
 
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
@@ -69,9 +72,7 @@ export default function DetalhesPratoModal({
     setPreco(String(prato.preco).replace(".", ","));
 
     setComponentes(
-      prato.componentes.map((item) => ({
-        ...item,
-      }))
+      prato.componentes.map(paraFormulario)
     );
 
     setEditando(false);
@@ -81,20 +82,9 @@ export default function DetalhesPratoModal({
 
   if (!isOpen || !prato) return null;
 
-  const atualizarComponente = (
-    index: number,
-    campo: keyof ComponentePrato,
-    valor: string | number
-  ) => {
+  const atualizarComponente = (index: number, dados: Partial<ComponenteFormulario>) => {
     setComponentes((atuais) =>
-      atuais.map((item, i) =>
-        i === index
-          ? {
-              ...item,
-              [campo]: valor,
-            }
-          : item
-      )
+      atuais.map((item, i) => i === index ? { ...item, ...dados } : item)
     );
   };
 
@@ -103,9 +93,8 @@ export default function DetalhesPratoModal({
       ...atuais,
       {
         nome: "",
-        quantidade: 1,
+        quantidade: "",
         unidade: "unid.",
-        preco: 0,
       },
     ]);
   };
@@ -121,9 +110,7 @@ export default function DetalhesPratoModal({
     setPreco(String(prato.preco).replace(".", ","));
 
     setComponentes(
-      prato.componentes.map((item) => ({
-        ...item,
-      }))
+      prato.componentes.map(paraFormulario)
     );
 
     setEditando(false);
@@ -134,7 +121,7 @@ export default function DetalhesPratoModal({
     setErro("");
 
     const nomeFinal = nome.trim().replace(/\s+/g, " ");
-    const precoFinal = decimal(preco);
+    const precoFinal = parseDecimal(preco);
 
     if (!nomeFinal) {
       setErro("Informe o nome do prato.");
@@ -160,53 +147,11 @@ export default function DetalhesPratoModal({
       return;
     }
 
-    if (componentes.length === 0) {
-      setErro("Adicione pelo menos um componente.");
-      return;
-    }
-
-    const nomes = componentes.map((item) =>
-      normalizar(item.nome)
-    );
-
-    if (nomes.some((item) => !item)) {
-      setErro("Preencha o nome de todos os componentes.");
-      return;
-    }
-
-    if (new Set(nomes).size !== nomes.length) {
-      setErro("Não é permitido repetir componentes.");
-      return;
-    }
-
-    if (
-      componentes.some(
-        (item) =>
-          !Number.isFinite(item.quantidade) ||
-          item.quantidade <= 0
-      )
-    ) {
-      setErro(
-        "A quantidade de cada componente deve ser maior que zero."
-      );
-      return;
-    }
-
-    if (componentes.some((item) => !item.unidade)) {
-      setErro("Selecione a unidade de cada componente.");
-      return;
-    }
-
-    if (
-      componentes.some(
-        (item) =>
-          !Number.isFinite(item.preco) ||
-          item.preco <= 0
-      )
-    ) {
-      setErro(
-        "Informe um preço válido para cada componente."
-      );
+    let componentesValidos: ComponentePrato[];
+    try {
+      componentesValidos = validarComponentes(componentes);
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : "Componentes inválidos.");
       return;
     }
 
@@ -217,9 +162,7 @@ export default function DetalhesPratoModal({
         ...prato,
         nome: nomeFinal,
         preco: precoFinal,
-        componentes: componentes.map((item) => ({
-          ...item,
-        })),
+        componentes: componentesValidos,
         atualizadoPor: usuarioId,
       });
 
@@ -366,7 +309,7 @@ export default function DetalhesPratoModal({
                   <input
                     value={preco}
                     onChange={(e) =>
-                      setPreco(e.target.value)
+                      setPreco(normalizarPrecoDigitado(e.target.value))
                     }
                     disabled={!editando || salvando}
                     inputMode="decimal"
@@ -411,53 +354,45 @@ export default function DetalhesPratoModal({
                         key={item.id ?? index}
                         className="rounded-lg border border-gray-200 bg-gray-50/50 p-3"
                       >
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(140px,1.5fr)_minmax(85px,.7fr)_90px_minmax(100px,.8fr)_auto]">
+                        <div className={`grid grid-cols-2 gap-3 ${
+                          editando ? 'sm:grid-cols-[repeat(3,minmax(0,1fr))_auto]' : 'sm:grid-cols-3'
+                        }`}>
                           {/* Nome do componente */}
-                          <label className="block">
+                          <label className="col-span-full block min-w-0">
                             <span className="block text-[10px] font-semibold text-gray-400">
                               Componente
                             </span>
 
-                            <input
-                              value={item.nome}
-                              onChange={(e) =>
-                                atualizarComponente(
-                                  index,
-                                  "nome",
-                                  e.target.value
-                                )
+                            <SeletorIngredientePrato
+                              componente={item}
+                              insumos={insumos}
+                              desabilitado={!editando || salvando}
+                              onSelecionar={(insumo) =>
+                                atualizarComponente(index, selecionarInsumo(item, insumo))
                               }
-                              disabled={!editando || salvando}
-                              placeholder="Ex.: arroz"
-                              className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50"
                             />
                           </label>
 
                           {/* Quantidade */}
-                          <label className="block">
+                          <label className="block min-w-0">
                             <span className="block text-[10px] font-semibold text-gray-400">
                               Quantidade
                             </span>
 
                             <input
-                              type="number"
-                              min="0.01"
-                              step="any"
+                              type="text"
+                              inputMode="decimal"
                               value={item.quantidade}
                               onChange={(e) =>
-                                atualizarComponente(
-                                  index,
-                                  "quantidade",
-                                  Number(e.target.value)
-                                )
+                                atualizarComponente(index, { quantidade: e.target.value })
                               }
                               disabled={!editando || salvando}
-                              className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50"
+                              className="mt-1.5 block h-9 w-full rounded-lg border border-gray-200 bg-gray-50/50 px-2.5 text-xs text-gray-700 placeholder-gray-300 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#5b9e31] disabled:bg-gray-50"
                             />
                           </label>
 
                           {/* Unidade */}
-                          <label className="block">
+                          <label className="block min-w-0">
                             <span className="block text-[10px] font-semibold text-gray-400">
                               Unidade
                             </span>
@@ -465,16 +400,15 @@ export default function DetalhesPratoModal({
                             <select
                               value={item.unidade}
                               onChange={(e) =>
-                                atualizarComponente(
-                                  index,
-                                  "unidade",
-                                  e.target.value
-                                )
+                                atualizarComponente(index, { unidade: e.target.value as UnidadeComponente })
                               }
                               disabled={!editando || salvando}
-                              className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50"
+                              className="mt-1.5 block h-9 w-full rounded-lg border border-gray-200 bg-gray-50/50 px-2.5 text-xs text-gray-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#5b9e31] disabled:bg-gray-50"
                             >
-                              {unidades.map((unidade) => (
+                              {!opcoesUnidade(insumos.find((insumo) => insumo.id === item.itemId)).includes(item.unidade) && (
+                                <option value={item.unidade} disabled>{item.unidade} (incompatível)</option>
+                              )}
+                              {opcoesUnidade(insumos.find((insumo) => insumo.id === item.itemId)).map((unidade) => (
                                 <option
                                   key={unidade}
                                   value={unidade}
@@ -485,28 +419,10 @@ export default function DetalhesPratoModal({
                             </select>
                           </label>
 
-                          {/* Preço do componente */}
-                          <label className="block">
-                            <span className="block text-[10px] font-semibold text-gray-400">
-                              Preço (R$)
-                            </span>
-
-                            <input
-                              type="number"
-                              min="0.01"
-                              step="0.01"
-                              value={item.preco}
-                              onChange={(e) =>
-                                atualizarComponente(
-                                  index,
-                                  "preco",
-                                  Number(e.target.value)
-                                )
-                              }
-                              disabled={!editando || salvando}
-                              className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50"
-                            />
-                          </label>
+                          <CustoIngredientePrato
+                            insumo={insumos.find((insumo) => insumo.id === item.itemId)}
+                            precoRegistrado={item.preco}
+                          />
 
                           {/* Remover componente */}
                           {editando && (
@@ -519,7 +435,7 @@ export default function DetalhesPratoModal({
                               aria-label={`Remover ${
                                 item.nome || "componente"
                               }`}
-                              className="cursor-pointer self-end rounded-md px-2 py-2 text-xs font-semibold text-red-500 hover:bg-red-50"
+                              className="inline-flex h-9 cursor-pointer items-center justify-center self-end justify-self-end rounded-md px-3 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
                             >
                               Remover
                             </button>

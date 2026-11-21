@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react';
-import CadastroPratoModal from '../components/CadastroPratoModal';
+import CadastroPratoModal, { type DadosNovoPrato } from '../components/CadastroPratoModal';
 import DetalhesPratoModal from '../components/DetalhesPratoModal';
-
-export type Unidade = 'kg' | 'g' | 'L' | 'ml' | 'unid.';
+import type { UnidadeComponente } from '../../../models/Prato';
+import type { ItemData } from '../../../preload/index.d';
 
 export interface ComponentePrato {
   id?: string;
+  itemId?: number;
   nome: string;
   quantidade: number;
-  unidade: Unidade | 'colher' | 'xícara';
-  preco: number;
+  unidade: UnidadeComponente;
+  preco?: number;
 }
 
 export interface Prato {
@@ -24,6 +25,7 @@ export interface Prato {
 
 interface Props {
   pratos?: Prato[];
+  insumos?: ItemData[];
   usuarioId?: string;
   /** Opcional: mantém integração com a ação antiga de abrir cadastro. */
   onAbrirCadastro?: () => void;
@@ -45,6 +47,7 @@ const normalizar = (valor: string) =>
 
 export default function Cardapio({
   pratos: pratosRecebidos = [],
+  insumos = [],
   usuarioId = '',
   onAbrirCadastro,
   onSelecionarPrato,
@@ -55,6 +58,11 @@ export default function Cardapio({
   const [pesquisa, setPesquisa] = useState('');
   const [cadastroAberto, setCadastroAberto] = useState(false);
   const [pratoSelecionado, setPratoSelecionado] = useState<Prato | null>(null);
+  const pratoDetalhes = useMemo(() => pratoSelecionado && ({
+    ...pratoSelecionado,
+    id: String(pratoSelecionado.id),
+    atualizadoPor: pratoSelecionado.atualizadoPor ?? pratoSelecionado.editadoPor,
+  }), [pratoSelecionado]);
   const [pratosLocais, setPratosLocais] = useState<Prato[]>(pratosRecebidos);
   const controlado = Boolean(onCadastrarPrato || onAtualizarPrato || onExcluirPrato);
   const pratos = controlado ? pratosRecebidos : pratosLocais;
@@ -69,11 +77,11 @@ export default function Cardapio({
     setCadastroAberto(true);
   };
 
-  const cadastrarPrato = async (dados: any): Promise<boolean> => {
+  const cadastrarPrato = async (dados: DadosNovoPrato): Promise<boolean> => {
     const novoPrato: Prato = {
       id: `prato-${Date.now()}`,
       nome: dados.nome,
-      preco: Number(dados.preco),
+      preco: dados.preco,
       componentes: (dados.componentes ?? []).map((item: ComponentePrato, index: number) => ({
         ...item,
         id: item.id ?? `componente-${Date.now()}-${index}`,
@@ -269,6 +277,7 @@ export default function Cardapio({
 
       <CadastroPratoModal
         isOpen={cadastroAberto}
+        insumos={insumos}
         usuarioId={usuarioId}
         onClose={() => setCadastroAberto(false)}
         onSave={cadastrarPrato}
@@ -276,14 +285,8 @@ export default function Cardapio({
 
       <DetalhesPratoModal
         isOpen={!!pratoSelecionado}
-        prato={pratoSelecionado ? {
-          id: String(pratoSelecionado.id),
-          nome: pratoSelecionado.nome,
-          preco: pratoSelecionado.preco,
-          componentes: pratoSelecionado.componentes,
-          criadoPor: pratoSelecionado.criadoPor,
-          atualizadoPor: pratoSelecionado.atualizadoPor ?? pratoSelecionado.editadoPor,
-        } : null}
+        prato={pratoDetalhes}
+        insumos={insumos}
         usuarioId={usuarioId}
         onClose={() => setPratoSelecionado(null)}
         onSave={(prato) => salvarEdicao({

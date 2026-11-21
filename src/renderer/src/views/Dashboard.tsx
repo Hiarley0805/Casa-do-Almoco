@@ -249,13 +249,7 @@ export default function Dashboard() {
             <tbody className="divide-y divide-gray-100">
               {notificacoes.length > 0 ? (
                 notificacoes.map((item) => {
-                  const unidade =
-                    item.categoria === 'Carnes' ||
-                    item.categoria === 'Vegetais'
-                      ? 'kg'
-                      : item.categoria === 'Bebidas'
-                        ? 'unid.'
-                        : 'sacos';
+                  const unidade = item.unidade;
 
                   const rotuloAlerta =
                     item.qtdAtual === 0
