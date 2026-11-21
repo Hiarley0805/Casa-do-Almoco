@@ -54,6 +54,11 @@ function mapearItemPedido(row: ItemPedidoRow, nomePrato?: string): ItensDoPedido
   }
 }
 
+function subtotalEmCentavos(quantidade: number, precoUnitario: number): number {
+  const subtotal = arredondarMoedaPedido(quantidade * arredondarMoedaPedido(precoUnitario))
+  return Math.round(subtotal * 100)
+}
+
 function mapearPedido(row: PedidoRow, itens: ItensDoPedido[]): PedidoModel {
   // Usa o valor salvo na tabela pedido (mantido sincronizado enquanto aberto e congelado após fechado)
   const valorPersistido = arredondarMoedaPedido(Number(row.valor ?? 0))
@@ -87,13 +92,15 @@ function sincronizarValorPedidoAberto(idPedido: number): number {
     )
     .all(idPedido) as Pick<ItemPedidoRow, 'quantidade' | 'preco_unitario'>[]
 
-  const total = itens.reduce(
+  const centavos = itens.reduce(
     (soma, { quantidade, preco_unitario }) =>
-      soma + arredondarMoedaPedido(quantidade * arredondarMoedaPedido(preco_unitario)),
+      soma + subtotalEmCentavos(quantidade, preco_unitario),
     0
   )
-  const novoValor = arredondarMoedaPedido(total)
-  if (!Number.isFinite(novoValor)) throw new Error('O valor total do pedido é muito grande.')
+  const novoValor = centavos / 100
+  if (!Number.isSafeInteger(centavos) || Math.round(novoValor * 100) !== centavos) {
+    throw new Error('O valor total do pedido é muito grande.')
+  }
   db.prepare("UPDATE pedido SET valor = ? WHERE id_pedido = ? AND status = 'aberto'").run(
     novoValor,
     idPedido

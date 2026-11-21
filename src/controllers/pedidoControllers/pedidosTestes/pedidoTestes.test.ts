@@ -365,6 +365,20 @@ describe('US6 - Controlador de Pedido', () => {
   })
 
   describe('Fechamento de pedido, estoque e alertas', () => {
+    it('soma em centavos e usa o mesmo total do pedido para a receita', () => {
+      const pedido = ControladorDePedido.criarPedido(6, [
+        { nome: 'Item A', quantidade: 1, precoUnitario: 0.1 },
+        { nome: 'Item B', quantidade: 1, precoUnitario: 0.2 },
+        { nome: 'Item C', quantidade: 0.5, precoUnitario: 2.01 }
+      ])
+      const id = obterIdPedido(pedido)
+      const fechado = ControladorDePedido.fecharPedido(id, 1).pedido
+      expect(pedido.valor).toBe(1.31)
+      expect(fechado.valor).toBe(pedido.valor)
+      expect(getDatabase().prepare('SELECT valor FROM financeiro WHERE pedido_id = ?').get(id))
+        .toEqual({ valor: pedido.valor })
+    })
+
     it.each([
       { estoque: 'kg', receita: 'g', saldo: 0.1, consumo: 50, restante: 0.05 },
       { estoque: 'g', receita: 'kg', saldo: 100, consumo: 0.05, restante: 50 },
