@@ -4,6 +4,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { initDatabase } from './database'
 import { ControladorDeItem } from '../controllers/itemControllers/ControladorDeItem'
+import { ControladorDePedido } from '../controllers/pedidoControllers/ControladorDePedido'
 import { ControladorDeUsuario } from '../controllers/usuarioControllers/ControladorDeUsuario'
 import { ControladorDeCardapio } from '../controllers/cardapioControllers/ControladorDeCardapio'
 import type { NovoPratoInput } from '../models/Prato'
@@ -78,6 +79,10 @@ app.whenReady().then(async () => {
     return ControladorDeItem.atualizarQuantidade(id, novaQtd)
   })
 
+  ipcMain.handle('itens:atualizar-preco', (_, { id, novoPreco }) => {
+    return ControladorDeItem.atualizarPreco(id, novoPreco)
+  })
+
   ipcMain.handle('itens:entrada', (_, { id, quantidade }: { id: number; quantidade: number }) => {
   return ControladorDeItem.registrarEntrada(id, quantidade)
   })
@@ -96,6 +101,10 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('itens:notificacoes', () => {
     return ControladorDeItem.listarNotificacoes()
+  })
+
+  ipcMain.handle('itens:ultima-atualizacao', () => {
+    return ControladorDeItem.obterUltimaAtualizacaoEstoque()
   })
 
   ControladorDeItem.aoNotificar((notificacao, notificacoes) => {
@@ -122,6 +131,23 @@ app.whenReady().then(async () => {
   ipcMain.handle('usuarios:atualizar-credenciais', (_, { id, dados }) =>
     ControladorDeUsuario.atualizarCredenciais(id, dados)
   )
+  ipcMain.handle('usuarios:remover', (_, id) => ControladorDeUsuario.removerUsuario(id))
+
+  ipcMain.handle('pedidos:listar-abertos', () => ControladorDePedido.listarAbertos())
+  ipcMain.handle('pedidos:listar-fechados', () => ControladorDePedido.listarFechados())
+  ipcMain.handle('pedidos:buscar-id', (_, id) => ControladorDePedido.buscarPorId(id))
+  ipcMain.handle('pedidos:buscar-aberto-mesa', (_, mesa) =>
+    ControladorDePedido.buscarAbertoPorMesa(mesa)
+  )
+  ipcMain.handle('pedidos:criar', (_, { mesa, itens }) => ControladorDePedido.criarPedido(mesa, itens))
+  ipcMain.handle('pedidos:atualizar', (_, { idPedido, itens }) =>
+    ControladorDePedido.atualizarPedido(idPedido, itens)
+  )
+  ipcMain.handle('pedidos:fechar', (_, { idPedido, responsavelFechamento }) => {
+    const fechamento = ControladorDePedido.fecharPedido(idPedido, responsavelFechamento)
+    for (const item of fechamento.itensEmAlerta) ControladorDeItem.notificacao(item)
+    return fechamento
+  })
 
   ipcMain.handle('cardapio:listar', () => ControladorDeCardapio.listarPratos())
 

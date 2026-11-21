@@ -170,7 +170,7 @@ describe('US3 - Cadastro de usuários', () => {
 // Sem isso, o sistema fica trancado sem usuário inicial.
 // ═════════════════════════════════════════════════════════════
 
-describe('US3 - Primeiro acesso', () => {
+describe('US3 - Regra Adicional (Primeiro Acesso)', () => {
   beforeEach(() => {
     getDatabase().exec('DELETE FROM user')
   })
@@ -210,7 +210,7 @@ describe('US3 - Primeiro acesso', () => {
 // Login e edição de credenciais.
 // ═════════════════════════════════════════════════════════════
 
-describe('US3 - Autenticação e credenciais', () => {
+describe('US3 - Regra Adicional (Autenticação)', () => {
   beforeEach(() => {
     getDatabase().exec('DELETE FROM user')
   })
@@ -262,5 +262,60 @@ describe('US3 - Autenticação e credenciais', () => {
     expect(() => ControladorDeUsuario.atualizarCredenciais(999, { senha: 'abcd' })).toThrow(
       'Usuário não encontrado'
     )
+  })
+})
+
+describe('[Extra] Remoção de usuários', () => {
+  beforeEach(() => {
+    getDatabase().exec('DELETE FROM user')
+  })
+
+  const funcionario = {
+    nome: 'João Alves',
+    email: 'joao@empresa.com',
+    senha: '5678',
+    perfil: 'Funcionário' as const
+  }
+
+  it('remove usuário comum e ele some da listagem', () => {
+    ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
+    const comum = ControladorDeUsuario.criarUsuario(funcionario)
+
+    expect(ControladorDeUsuario.removerUsuario(comum.id)).toBe(true)
+
+    const lista = ControladorDeUsuario.listarUsuarios()
+    expect(lista).toHaveLength(1)
+    expect(lista[0].nome).toBe('Maria Silva')
+    expect(lista[0]).not.toHaveProperty('senha')
+  })
+
+  it('bloqueia a remoção do único Dono, mesmo havendo outros usuários', () => {
+    const unicoDono = ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
+    ControladorDeUsuario.criarUsuario(funcionario)
+
+    expect(() => ControladorDeUsuario.removerUsuario(unicoDono.id)).toThrow(
+      'Não é possível remover o último usuário com perfil Dono.'
+    )
+    expect(ControladorDeUsuario.listarUsuarios()).toHaveLength(2)
+  })
+
+  it('permite remover um Dono quando existe outro Dono', () => {
+    const primeiro = ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
+    ControladorDeUsuario.criarUsuario({
+      nome: 'Carlos Souza',
+      email: 'carlos@empresa.com',
+      senha: '9999',
+      perfil: 'Dono'
+    })
+
+    expect(ControladorDeUsuario.removerUsuario(primeiro.id)).toBe(true)
+
+    const lista = ControladorDeUsuario.listarUsuarios()
+    expect(lista).toHaveLength(1)
+    expect(lista[0].nome).toBe('Carlos Souza')
+  })
+
+  it('remover usuário inexistente falha', () => {
+    expect(() => ControladorDeUsuario.removerUsuario(999)).toThrow('Usuário não encontrado')
   })
 })

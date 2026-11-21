@@ -1,11 +1,21 @@
 export const UNIDADES_PERMITIDAS = ['kg', 'g', 'L', 'ml', 'unid.', 'colher', 'xícara'] as const;
 
+export function normalizarNomeCardapio(texto: string): string {
+  return texto
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase('pt-BR')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+}
+
 export interface ComponentePratoModel {
   id: number
   nome: string
   quantidade: number
   unidade: string
   preco: number
+  itemId?: number
 }
 
 export interface PratoModel {

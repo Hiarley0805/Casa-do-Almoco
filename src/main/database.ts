@@ -2,8 +2,68 @@ import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
+import { normalizarNomeCardapio } from '../models/Prato'
 
 let dbInstance: Database.Database | null = null
+
+const criarTabelaComponentes = `
+  CREATE TABLE IF NOT EXISTS cardapio_componentes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    prato_id INTEGER NOT NULL REFERENCES cardapio_pratos(id) ON DELETE CASCADE,
+    item_id INTEGER REFERENCES itens(id),
+    nome TEXT NOT NULL CHECK(length(trim(nome)) > 0),
+    nome_normalizado TEXT,
+    quantidade REAL NOT NULL CHECK(quantidade > 0),
+    unidade TEXT NOT NULL,
+    preco REAL NOT NULL DEFAULT 0 CHECK(preco >= 0),
+    CONSTRAINT uq_prato_componente UNIQUE(prato_id, nome_normalizado)
+  );
+`
+
+function atualizarSchemaCardapio(db: Database.Database): void {
+  db.transaction(() => {
+    const colunasPrato = db.pragma('table_info(cardapio_pratos)') as { name: string }[]
+    const colunasComponente = db.pragma('table_info(cardapio_componentes)') as { name: string }[]
+
+    // O schema de Pedidos anterior ao merge não tinha os campos de auditoria do Cardápio.
+    if (!colunasPrato.some(({ name }) => name === 'nome_normalizado')) {
+      db.exec(`
+        ALTER TABLE cardapio_pratos ADD COLUMN nome_normalizado TEXT;
+        ALTER TABLE cardapio_pratos ADD COLUMN criado_por INTEGER REFERENCES user(id_user) ON DELETE SET NULL;
+        ALTER TABLE cardapio_pratos ADD COLUMN criado_por_nome TEXT NOT NULL DEFAULT 'Não informado';
+        ALTER TABLE cardapio_pratos ADD COLUMN atualizado_por INTEGER REFERENCES user(id_user) ON DELETE SET NULL;
+        ALTER TABLE cardapio_pratos ADD COLUMN atualizado_por_nome TEXT;
+        ALTER TABLE cardapio_pratos ADD COLUMN criado_em DATETIME;
+        ALTER TABLE cardapio_pratos ADD COLUMN atualizado_em DATETIME;
+        CREATE UNIQUE INDEX uq_cardapio_prato_nome ON cardapio_pratos(nome_normalizado);
+      `)
+      const pratos = db.prepare('SELECT id, nome FROM cardapio_pratos ORDER BY id').all() as {
+        id: number
+        nome: string
+      }[]
+      // Nomes duplicados preexistentes ficam com a chave normalizada nula.
+      const atualizarNome = db.prepare(
+        'UPDATE OR IGNORE cardapio_pratos SET nome_normalizado = ? WHERE id = ?'
+      )
+      for (const prato of pratos) atualizarNome.run(normalizarNomeCardapio(prato.nome), prato.id)
+    }
+
+    if (!colunasComponente.some(({ name }) => name === 'nome')) {
+      db.exec('ALTER TABLE cardapio_componentes RENAME TO cardapio_componentes_anterior')
+      db.exec(criarTabelaComponentes)
+      db.exec(`
+        INSERT INTO cardapio_componentes (id, prato_id, item_id, nome, quantidade, unidade, preco)
+        SELECT c.id, c.prato_id, i.id, COALESCE(i.nome, 'Item #' || c.item_id), c.quantidade,
+               CASE WHEN i.categoria IN ('Carnes', 'Vegetais') THEN 'kg' ELSE 'unid.' END,
+               COALESCE(i.preco, 0)
+        FROM cardapio_componentes_anterior c LEFT JOIN itens i ON i.id = c.item_id;
+        DROP TABLE cardapio_componentes_anterior;
+      `)
+    } else if (!colunasComponente.some(({ name }) => name === 'item_id')) {
+      db.exec('ALTER TABLE cardapio_componentes ADD COLUMN item_id INTEGER REFERENCES itens(id)')
+    }
+  }).immediate()
+}
 
 export function getDatabase(): Database.Database {
   if (dbInstance) {
@@ -53,7 +113,7 @@ export function initDatabase(): Database.Database {
       CONSTRAINT uq_nome_categoria UNIQUE(nome, categoria)
     );
 
-    CREATE TRIGGER IF NOT EXISTS trg_atualiza_item_data 
+    CREATE TRIGGER IF NOT EXISTS trg_atualiza_item_data
     AFTER UPDATE ON itens
     BEGIN
         UPDATE itens SET atualizado_em = CURRENT_TIMESTAMP WHERE id = NEW.id;
@@ -80,23 +140,44 @@ export function initDatabase(): Database.Database {
       atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-    CREATE TABLE IF NOT EXISTS cardapio_componentes (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      prato_id INTEGER NOT NULL REFERENCES cardapio_pratos(id) ON DELETE CASCADE,
-      nome TEXT NOT NULL CHECK(length(trim(nome)) > 0),
-      nome_normalizado TEXT NOT NULL,
-      quantidade REAL NOT NULL CHECK(quantidade > 0),
-      unidade TEXT NOT NULL,
-      preco REAL NOT NULL DEFAULT 0 CHECK(preco >= 0),
-      CONSTRAINT uq_prato_componente UNIQUE(prato_id, nome_normalizado)
-    );
+    ${criarTabelaComponentes}
 
     CREATE TRIGGER IF NOT EXISTS trg_atualiza_prato_data
     AFTER UPDATE ON cardapio_pratos
     BEGIN
       UPDATE cardapio_pratos SET atualizado_em = CURRENT_TIMESTAMP WHERE id = NEW.id;
     END;
+
+    CREATE TABLE IF NOT EXISTS pedido (
+      id_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
+      mesa INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'aberto' CHECK(status IN ('aberto', 'fechado')),
+      valor REAL NOT NULL DEFAULT 0 CHECK(valor >= 0),
+      criado_em TEXT NOT NULL,
+      fechado_por TEXT,
+      fechado_em TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS item_pedido (
+      id_item_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
+      id_pedido INTEGER NOT NULL,
+      id_prato INTEGER NOT NULL,
+      quantidade REAL NOT NULL CHECK(quantidade > 0),
+      preco_unitario REAL NOT NULL,
+      UNIQUE (id_pedido, id_prato),
+      FOREIGN KEY (id_pedido) REFERENCES pedido(id_pedido) ON DELETE CASCADE,
+      FOREIGN KEY (id_prato) REFERENCES cardapio_pratos(id)
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS um_pedido_aberto_por_mesa ON pedido(mesa) WHERE status = 'aberto';
+    CREATE TRIGGER IF NOT EXISTS bloquear_alteracao_pedido_fechado
+    BEFORE UPDATE ON pedido
+    WHEN OLD.status = 'fechado'
+    BEGIN
+      SELECT RAISE(ABORT, 'Pedido fechado não pode ter valor ou dados alterados.');
+    END;
   `)
+  atualizarSchemaCardapio(db)
 
   /*
   const countRow = db.prepare('SELECT COUNT(*) as count FROM itens').get() as { count: number }

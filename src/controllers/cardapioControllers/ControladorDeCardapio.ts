@@ -2,6 +2,7 @@ import { QueryCardapio } from '../../models/queryCardapio/queryCardapio'
 import { QueryUsuario } from '../../models/queryUser/queryUsuario'
 import {
   UNIDADES_PERMITIDAS,
+  normalizarNomeCardapio,
   type AtorAuditoria,
   type NovoPratoInput,
   type PratoModel,
@@ -9,16 +10,6 @@ import {
 } from '../../models/Prato'
 
 const NOME_MAX = 100
-
-/** trim + colapsa espaços + minúsculas (pt-BR) + remove acentos. Usado só para unicidade. */
-function normalizar(texto: string): string {
-  return texto
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLocaleLowerCase('pt-BR')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-}
 
 /** Nome para exibição: trim + colapsa espaços, preservando caixa e acentos. */
 function limparNome(texto: unknown): string {
@@ -100,7 +91,7 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
       throw new Error(`O preço do componente "${nomeComp}" é inválido.`)
     }
 
-    const chave = normalizar(nomeComp)
+    const chave = normalizarNomeCardapio(nomeComp)
     if (vistos.has(chave)) {
       throw new Error(`O componente "${nomeComp}" está duplicado neste prato.`)
     }
@@ -117,7 +108,7 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
 
   return {
     nome,
-    nomeNormalizado: normalizar(nome),
+    nomeNormalizado: normalizarNomeCardapio(nome),
     preco: arredondar2(dados.preco),
     componentes
   }

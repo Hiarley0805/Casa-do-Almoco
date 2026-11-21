@@ -35,6 +35,14 @@ export const QueryItem = {
     return rows.map((r) => mapRowToItem(r)!)
   },
 
+  buscarUltimaAtualizacao(): string | null {
+    const db = getDatabase()
+    const row = db
+      .prepare('SELECT MAX(atualizado_em) AS ultima_atualizacao FROM itens')
+      .get() as { ultima_atualizacao: string | null } | undefined
+    return row?.ultima_atualizacao ?? null
+  },
+
   buscarPorId(id: number): ItemModel | null {
     const db = getDatabase()
     const row = db.prepare('SELECT * FROM itens WHERE id = ?').get(id) as ItemDbRow | undefined
@@ -112,6 +120,12 @@ export const QueryItem = {
   atualizarQuantidade(id: number, novaQtd: number): ItemModel | null {
     const db = getDatabase()
     db.prepare('UPDATE itens SET qtd_atual = ? WHERE id = ?').run(novaQtd, id)
+    return this.buscarPorId(id)
+  },
+
+  atualizarPreco(id: number, novoPreco: number): ItemModel | null {
+    const db = getDatabase()
+    db.prepare('UPDATE itens SET preco = ? WHERE id = ?').run(novoPreco, id)
     return this.buscarPorId(id)
   },
 

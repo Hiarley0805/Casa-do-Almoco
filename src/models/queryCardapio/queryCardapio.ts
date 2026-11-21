@@ -1,27 +1,30 @@
 import { getDatabase } from '../../main/database'
-import type {
-  AtorAuditoria,
-  ComponentePratoModel,
-  PratoModel,
-  PratoPersistir
+import {
+  normalizarNomeCardapio,
+  type AtorAuditoria,
+  type ComponentePratoModel,
+  type PratoModel,
+  type PratoPersistir
 } from '../Prato'
+import { QueryItem } from '../queryItems/queryItem'
 
 interface PratoRow {
   id: number
   nome: string
-  nome_normalizado: string
+  nome_normalizado: string | null
   preco: number
   criado_por: number | null
   criado_por_nome: string
   atualizado_por: number | null
   atualizado_por_nome: string | null
-  criado_em: string
-  atualizado_em: string
+  criado_em: string | null
+  atualizado_em: string | null
 }
 
 interface ComponenteRow {
   id: number
   prato_id: number
+  item_id?: number | null
   nome: string
   quantidade: number
   unidade: string
@@ -29,8 +32,8 @@ interface ComponenteRow {
 }
 
 /** SQLite devolve 'YYYY-MM-DD HH:MM:SS' (UTC, sem fuso). Converte para ISO UTC. */
-function paraIsoUtc(valor: string): string {
-  if (!valor) return valor
+function paraIsoUtc(valor: string | null): string {
+  if (!valor) return ''
   if (valor.includes('T')) return valor.endsWith('Z') ? valor : `${valor}Z`
   return `${valor.replace(' ', 'T')}Z`
 }
@@ -41,7 +44,8 @@ function mapearComponente(row: ComponenteRow): ComponentePratoModel {
     nome: row.nome,
     quantidade: row.quantidade,
     unidade: row.unidade,
-    preco: row.preco
+    preco: row.preco,
+    itemId: row.item_id ?? undefined
   }
 }
 
@@ -61,6 +65,38 @@ function mapearPrato(row: PratoRow, componentes: ComponentePratoModel[]): PratoM
 }
 
 export const QueryCardapio = {
+  buscarInsumo(componente: ComponentePratoModel) {
+    if (componente.itemId !== undefined) return QueryItem.buscarPorId(componente.itemId)
+
+    const nome = normalizarNomeCardapio(componente.nome)
+    const candidatos = QueryItem.listarItens().filter(
+      (item) => normalizarNomeCardapio(item.nome) === nome
+    )
+    return candidatos.length === 1 ? candidatos[0] : null
+  },
+
+  componentesParaBaixa(prato: PratoModel): { id: number; nome: string; quantidade: number }[] {
+    return prato.componentes.map((componente) => {
+      const insumo = QueryCardapio.buscarInsumo(componente)
+      if (!insumo) {
+        throw new Error(
+          `O componente "${componente.nome}" de "${prato.nome}" precisa corresponder a um único item de estoque.`
+        )
+      }
+      const estoqueEmKg = insumo.categoria === 'Carnes' || insumo.categoria === 'Vegetais'
+      const { quantidade, unidade } = componente
+      const dados = { id: insumo.id, nome: insumo.nome, quantidade }
+      // Componentes migrados já registravam a quantidade na unidade do estoque.
+      if (componente.itemId !== undefined) return dados
+      if (estoqueEmKg && unidade === 'g') return { ...dados, quantidade: quantidade / 1000 }
+      if (unidade === (estoqueEmKg ? 'kg' : 'unid.')) return dados
+
+      throw new Error(
+        `A unidade "${unidade}" de "${componente.nome}" é incompatível com a unidade do estoque.`
+      )
+    })
+  },
+
   /** Duas consultas agrupadas em JS (evita produto cartesiano). Ordenada por nome. */
   listarPratos(): PratoModel[] {
     const db = getDatabase()
@@ -95,13 +131,15 @@ export const QueryCardapio = {
 
   nomeEmUso(nomeNormalizado: string, ignorarId?: number): boolean {
     const db = getDatabase()
-    const row =
-      ignorarId === undefined
-        ? db.prepare('SELECT 1 AS x FROM cardapio_pratos WHERE nome_normalizado = ?').get(nomeNormalizado)
-        : db
-            .prepare('SELECT 1 AS x FROM cardapio_pratos WHERE nome_normalizado = ? AND id <> ?')
-            .get(nomeNormalizado, ignorarId)
-    return row !== undefined
+    const candidatos = db.prepare(
+      `SELECT id, nome, nome_normalizado FROM cardapio_pratos
+       WHERE nome_normalizado = ? OR nome_normalizado IS NULL`
+    ).all(nomeNormalizado) as Pick<PratoRow, 'id' | 'nome' | 'nome_normalizado'>[]
+
+    return candidatos.some(
+      (prato) => prato.id !== ignorarId &&
+        (prato.nome_normalizado ?? normalizarNomeCardapio(prato.nome)) === nomeNormalizado
+    )
   },
 
   /** Insere prato + componentes em uma única transação. */
@@ -112,8 +150,8 @@ export const QueryCardapio = {
       const resultado = db
         .prepare(
           `INSERT INTO cardapio_pratos
-             (nome, nome_normalizado, preco, criado_por, criado_por_nome)
-           VALUES (?, ?, ?, ?, ?)`
+             (nome, nome_normalizado, preco, criado_por, criado_por_nome, criado_em, atualizado_em)
+           VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
         )
         .run(dados.nome, dados.nomeNormalizado, dados.preco, ator.id, ator.nome)
       const pratoId = Number(resultado.lastInsertRowid)

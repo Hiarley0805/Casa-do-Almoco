@@ -1,20 +1,18 @@
 
 import { useMemo, useState } from 'react';
 
-import CadastroPedidoModal from '../components/CadastroPedidoModal';
+import CadastroPedidoModal, { type DadosNovoPedido } from '../components/CadastroPedidoModal';
 import DetalhesPedidoModal from '../components/DetalhesPedidoModal';
 
 export type StatusPedido = 'aberto' | 'fechado';
 
 export interface ItemPedido {
   id: string | number;
-  pratoId?: string | number | null;
+  pratoId: string | number;
   nome: string;
   quantidade: number;
-  unidade?: string;
   precoUnitario: number;
   subtotal: number;
-  tipo: 'prato' | 'avulso';
 }
 
 export interface Pedido {
@@ -49,26 +47,12 @@ type FiltroPedido = 'todos' | 'abertos' | 'fechados';
 interface Props {
   pedidos?: Pedido[];
   pratos?: PratoCardapio[];
-  usuarioId?: string;
   usuarioNome?: string;
 
-  onAbrirCadastro?: () => void;
-
-  onSelecionarPedido?: (pedido: Pedido) => void;
-
-  onCadastrarPedido?: (
-    pedido: Omit<Pedido, 'id' | 'criadoEm'>,
-  ) => Promise<Pedido | false>;
-
-  onAtualizarPedido?: (
-    pedido: Pedido,
-  ) => Promise<boolean | void>;
-
-  onFecharPedido?: (
-    pedidoId: string | number,
-  ) => Promise<boolean | void>;
-
-  onAtualizar?: () => void;
+  onCadastrarPedido: (pedido: DadosNovoPedido) => Promise<void>;
+  onAtualizarPedido: (pedido: Pedido) => Promise<Pedido>;
+  onFecharPedido: (pedidoId: Pedido['id']) => Promise<void>;
+  onAtualizar: () => void;
 }
 
 const moeda = (valor: number) =>
@@ -99,13 +83,6 @@ const formatarData = (valor?: string | null) => {
   });
 };
 
-const calcularTotal = (pedido: Pedido) =>
-  pedido.itens.reduce(
-    (total, item) =>
-      total + Number(item.subtotal || 0),
-    0,
-  );
-
 const quantidadeItens = (pedido: Pedido) =>
   pedido.itens.reduce(
     (total, item) =>
@@ -124,10 +101,7 @@ const nomePedido = (id: string | number) => {
 export default function Pedidos({
   pedidos: pedidosRecebidos = [],
   pratos = [],
-  usuarioId = '',
   usuarioNome = '',
-  onAbrirCadastro,
-  onSelecionarPedido,
   onCadastrarPedido,
   onAtualizarPedido,
   onFecharPedido,
@@ -220,13 +194,13 @@ export default function Pedidos({
 
   const valorPedidosAbertos = pedidosAbertos.reduce(
     (total, pedido) =>
-      total + calcularTotal(pedido),
+      total + pedido.total,
     0,
   );
 
   const valorPedidosFechados = pedidosFechados.reduce(
     (total, pedido) =>
-      total + calcularTotal(pedido),
+      total + pedido.total,
     0,
   );
 
@@ -235,8 +209,6 @@ export default function Pedidos({
   // --------------------------------------------------
 
   const abrirCadastro = () => {
-    onAbrirCadastro?.();
-
     setCadastroAberto(true);
   };
 
@@ -246,93 +218,20 @@ export default function Pedidos({
 
   const selecionarPedido = (pedido: Pedido) => {
     setPedidoSelecionado(pedido);
-
-    onSelecionarPedido?.(pedido);
   };
 
   const fecharDetalhes = () => {
     setPedidoSelecionado(null);
   };
 
-  // --------------------------------------------------
-  // CADASTRAR PEDIDO
-  // --------------------------------------------------
-
-  const cadastrarPedido = async (
-    dados: Omit<Pedido, 'id' | 'criadoEm'>,
-  ): Promise<boolean> => {
-    if (!onCadastrarPedido) {
-      return false;
-    }
-
-    const resultado = await onCadastrarPedido(dados);
-
-    if (resultado === false) {
-      return false;
-    }
-
-    fecharCadastro();
-
-    onAtualizar?.();
-
-    return true;
+  const salvarPedido = async (pedidoAtualizado: Pedido): Promise<void> => {
+    const salvo = await onAtualizarPedido(pedidoAtualizado);
+    setPedidoSelecionado(salvo);
   };
 
-  // --------------------------------------------------
-  // ATUALIZAR PEDIDO
-  // --------------------------------------------------
-
-  const salvarPedido = async (
-    pedidoAtualizado: Pedido,
-  ): Promise<boolean> => {
-    if (!onAtualizarPedido) {
-      return false;
-    }
-
-    const resultado = await onAtualizarPedido(
-      pedidoAtualizado,
-    );
-
-    if (resultado === false) {
-      return false;
-    }
-
-    setPedidoSelecionado(pedidoAtualizado);
-
-    onAtualizar?.();
-
-    return true;
-  };
-
-  // --------------------------------------------------
-  // FECHAR PEDIDO
-  // --------------------------------------------------
-
-  const fecharPedido = async (
-    pedidoId: string | number,
-  ): Promise<boolean> => {
-    if (!onFecharPedido) {
-      return false;
-    }
-
-    const resultado = await onFecharPedido(pedidoId);
-
-    if (resultado === false) {
-      return false;
-    }
-
-    setPedidoSelecionado((atual) =>
-      atual && String(atual.id) === String(pedidoId)
-        ? {
-            ...atual,
-            status: 'fechado',
-          }
-        : atual,
-    );
-
-    onAtualizar?.();
-
-    return true;
+  const fecharPedido = async (pedidoId: Pedido['id']): Promise<void> => {
+    await onFecharPedido(pedidoId);
+    fecharDetalhes();
   };
 
   // --------------------------------------------------
@@ -606,7 +505,7 @@ export default function Pedidos({
 
                 {pedidosPaginados.length > 0 ? (
                   pedidosPaginados.map((pedido) => {
-                    const total = calcularTotal(pedido);
+                    const total = pedido.total;
 
                     const quantidade =
                       quantidadeItens(pedido);
@@ -837,10 +736,9 @@ export default function Pedidos({
       <CadastroPedidoModal
         isOpen={cadastroAberto}
         pratos={pratos}
-        usuarioId={usuarioId}
         usuarioNome={usuarioNome}
         onClose={fecharCadastro}
-        onSave={cadastrarPedido}
+        onSave={onCadastrarPedido}
       />
 
       {/* MODAL DE DETALHES */}
@@ -848,7 +746,6 @@ export default function Pedidos({
         isOpen={!!pedidoSelecionado}
         pedido={pedidoSelecionado}
         pratos={pratos}
-        usuarioId={usuarioId}
         onClose={fecharDetalhes}
         onSave={salvarPedido}
         onFecharPedido={fecharPedido}

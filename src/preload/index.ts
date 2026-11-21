@@ -1,9 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { PratoData, NovoPratoInput } from './index.d'
+import type { CustomApi, EventoNotificacaoItem, ItemPedidoEntrada, PratoData, NovoPratoInput } from './index.d'
 
 // Custom APIs for renderer
-const api = {
+const api: CustomApi = {
   listarPratos: (): Promise<PratoData[]> => ipcRenderer.invoke('cardapio:listar'),
   criarPrato: (dados: NovoPratoInput, usuarioId: number): Promise<PratoData> =>
     ipcRenderer.invoke('cardapio:criar', { dados, usuarioId }),
@@ -15,6 +15,8 @@ const api = {
   criarItem: (dados: unknown) => ipcRenderer.invoke('itens:criar', dados),
   atualizarQuantidade: (id: number, novaQtd: number) =>
     ipcRenderer.invoke('itens:atualizar-qtd', { id, novaQtd }),
+  atualizarPreco: (id: number, novoPreco: number) =>
+    ipcRenderer.invoke('itens:atualizar-preco', { id, novoPreco }),
   removerItem: (id: number) => ipcRenderer.invoke('itens:remover', id),
   buscarItemPorId: (id: number) => ipcRenderer.invoke('itens:buscar-id', id),
   registrarEntrada: (id: number, quantidade: number) =>
@@ -22,8 +24,9 @@ const api = {
   registrarSaida: (id: number, quantidade: number) =>
     ipcRenderer.invoke('itens:saida', { id, quantidade }),
   listarNotificacoes: () => ipcRenderer.invoke('itens:notificacoes'),
-  onNotificacaoItem: (callback: (dados: unknown) => void) => {
-    const listener = (_event: unknown, dados: unknown): void => callback(dados)
+  obterUltimaAtualizacaoEstoque: () => ipcRenderer.invoke('itens:ultima-atualizacao'),
+  onNotificacaoItem: (callback) => {
+    const listener = (_event: unknown, dados: EventoNotificacaoItem): void => callback(dados)
     ipcRenderer.on('itens:notificacao', listener)
     return () => {
       ipcRenderer.removeListener('itens:notificacao', listener)
@@ -36,7 +39,18 @@ const api = {
   autenticarUsuario: (email: string, senha: string) =>
     ipcRenderer.invoke('usuarios:autenticar', { email, senha }),
   atualizarCredenciais: (id: number, dados: unknown) =>
-    ipcRenderer.invoke('usuarios:atualizar-credenciais', { id, dados })
+    ipcRenderer.invoke('usuarios:atualizar-credenciais', { id, dados }),
+  removerUsuario: (id: number) => ipcRenderer.invoke('usuarios:remover', id),
+  listarPedidosAbertos: () => ipcRenderer.invoke('pedidos:listar-abertos'),
+  listarPedidosFechados: () => ipcRenderer.invoke('pedidos:listar-fechados'),
+  buscarPedidoPorId: (id: number) => ipcRenderer.invoke('pedidos:buscar-id', id),
+  buscarPedidoAbertoPorMesa: (mesa: number) => ipcRenderer.invoke('pedidos:buscar-aberto-mesa', mesa),
+  criarPedido: (mesa: number, itens: ItemPedidoEntrada[]) =>
+    ipcRenderer.invoke('pedidos:criar', { mesa, itens }),
+  atualizarPedido: (idPedido: number, itens: ItemPedidoEntrada[]) =>
+    ipcRenderer.invoke('pedidos:atualizar', { idPedido, itens }),
+  fecharPedido: (idPedido: number, responsavelFechamento: string | number) =>
+    ipcRenderer.invoke('pedidos:fechar', { idPedido, responsavelFechamento })
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

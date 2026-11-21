@@ -91,6 +91,19 @@ export const ControladorDeItem = {
     return QueryItem.listarItens()
   },
 
+  obterUltimaAtualizacaoEstoque(): string | null {
+    const bruto = QueryItem.buscarUltimaAtualizacao()
+    if (!bruto) return null
+
+    // O SQLite grava CURRENT_TIMESTAMP em UTC e sem fuso ("YYYY-MM-DD HH:MM:SS").
+    // Normaliza para ISO 8601 UTC para o renderer não ler como horário local.
+    const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(bruto)
+      ? bruto.replace(' ', 'T') + 'Z'
+      : bruto
+
+    return Number.isNaN(new Date(iso).getTime()) ? null : iso
+  },
+
   buscarPorId(id: number): ItemModel | null {
     return QueryItem.buscarPorId(id)
   },
@@ -179,6 +192,36 @@ export const ControladorDeItem = {
     return itemAtualizado
   },
 
+  atualizarPreco(id: number, novoPreco: number): ItemModel {
+    if (typeof novoPreco !== 'number' || !Number.isFinite(novoPreco)) {
+      throw new Error('O preço deve ser um número válido.')
+    }
+    if (novoPreco < 0) {
+      throw new Error('O preço não pode ser negativo.')
+    }
+
+    const itemAtual = this.buscarPorId(id)
+    if (!itemAtual) {
+      throw new Error('Item não encontrado.')
+    }
+
+    const precoFinal = Math.round(novoPreco * 100) / 100
+
+    if (!Number.isFinite(precoFinal)) {
+      throw new Error('O preço informado é grande demais.')
+    }
+    if (precoFinal > 1000000) {
+      throw new Error('O preço máximo permitido é R$ 1.000.000,00.')
+    }
+
+    const itemAtualizado = QueryItem.atualizarPreco(id, precoFinal)
+    if (!itemAtualizado) {
+      throw new Error('Item não encontrado.')
+    }
+    this.notificacao(itemAtualizado)
+    return itemAtualizado
+  },
+
   registrarEntrada(id: number, quantidade: number): ItemModel {
     const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
     if (!Number.isFinite(qtd) || qtd <= 0) {
@@ -222,6 +265,16 @@ export const ControladorDeItem = {
   },
 
   removerItem(id: number): boolean {
+    const item = this.buscarPorId(id)
+    if (!item) {
+      throw new Error('Item não encontrado.')
+    }
+    if (item.qtdAtual > 0) {
+      throw new Error(
+        'Não é possível remover um item com estoque. Registre a saída de toda a quantidade antes de remover.'
+      )
+    }
+
     const removido = QueryItem.removerItem(id)
     if (removido) {
       notificacoesAtivas.delete(id)
