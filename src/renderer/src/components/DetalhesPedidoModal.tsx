@@ -13,6 +13,7 @@ import {
 interface DetalhesPedidoModalProps {
   isOpen: boolean;
   pedido: Pedido | null;
+  editarAoAbrir?: boolean;
   pratos?: PratoCardapio[];
   onClose: () => void;
   onSave: (pedido: Pedido) => Promise<void>;
@@ -50,6 +51,7 @@ const gerarIdentificador = () => {
 export default function DetalhesPedidoModal({
   isOpen,
   pedido,
+  editarAoAbrir = false,
   pratos = [],
   onClose,
   onSave,
@@ -120,7 +122,7 @@ export default function DetalhesPedidoModal({
       }))
     );
 
-    setEditando(false);
+    setEditando(editarAoAbrir && pedido.status === "aberto");
 
     setBuscaPrato("");
     setPratoSelecionado("");
@@ -130,7 +132,7 @@ export default function DetalhesPedidoModal({
     setSalvando(false);
     setFechandoPedido(false);
     setConfirmarFechamento(false);
-  }, [isOpen, pedido]);
+  }, [isOpen, pedido, editarAoAbrir]);
 
   if (!isOpen || !pedido) {
     return null;

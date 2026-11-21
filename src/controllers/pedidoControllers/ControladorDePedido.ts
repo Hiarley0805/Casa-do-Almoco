@@ -98,20 +98,23 @@ export const ControladorDePedido = {
 
   criarPedido(mesa: number, itens: ItemPedidoEntrada[]): PedidoModel {
     const mesaValida = validarMesa(mesa)
-    const itensValidos = normalizarItens(itens)
-
     const aberto = QueryPedido.buscarAbertoPorMesa(mesaValida)
     if (aberto) {
-      throw new Error(
-        `A mesa ${mesaValida} já possui um pedido aberto (nº ${aberto.id}). Abra o pedido existente para editá-lo.`
-      )
+      throw new Error(`MESA_OCUPADA:${aberto.id}`)
     }
 
-    const novoPedido = QueryPedido.criar(mesaValida, itensValidos)
-    if (!novoPedido) {
-      throw new Error('Erro ao recuperar o pedido recém-criado.')
+    const itensValidos = normalizarItens(itens)
+    try {
+      const novoPedido = QueryPedido.criar(mesaValida, itensValidos)
+      if (!novoPedido) throw new Error('Erro ao recuperar o pedido recém-criado.')
+      return novoPedido
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+        const pedidoExistente = QueryPedido.buscarAbertoPorMesa(mesaValida)
+        if (pedidoExistente) throw new Error(`MESA_OCUPADA:${pedidoExistente.id}`)
+      }
+      throw error
     }
-    return novoPedido
   },
 
   atualizarPedido(idPedido: number, itens: ItemPedidoEntrada[]): PedidoModel {
@@ -153,6 +156,9 @@ export const ControladorDePedido = {
     }
     if (pedido.itens.length === 0) {
       throw new Error('O pedido precisa ter ao menos um item.')
+    }
+    if (pedido.valor === 0) {
+      throw new Error('O total do pedido deve ser maior que zero para registrar a receita.')
     }
 
     // Valida disponibilidade com base na composição de cada prato no estoque

@@ -51,6 +51,7 @@ interface Props {
   usuarioNome?: string;
 
   onCadastrarPedido: (pedido: DadosNovoPedido) => Promise<void>;
+  onBuscarPedidoExistente: (id: number) => Promise<Pedido | null>;
   onAtualizarPedido: (pedido: Pedido) => Promise<Pedido>;
   onFecharPedido: (pedidoId: Pedido['id']) => Promise<void>;
   onAtualizar: () => void;
@@ -104,6 +105,7 @@ export default function Pedidos({
   pratos = [],
   usuarioNome = '',
   onCadastrarPedido,
+  onBuscarPedidoExistente,
   onAtualizarPedido,
   onFecharPedido,
   onAtualizar,
@@ -120,6 +122,7 @@ export default function Pedidos({
 
   const [pedidoSelecionado, setPedidoSelecionado] =
     useState<Pedido | null>(null);
+  const [editarAoAbrir, setEditarAoAbrir] = useState(false);
 
   const itensPorPagina = 8;
 
@@ -218,7 +221,18 @@ export default function Pedidos({
   };
 
   const selecionarPedido = (pedido: Pedido) => {
+    setEditarAoAbrir(false);
     setPedidoSelecionado(pedido);
+  };
+
+  const abrirPedidoExistente = async (id: number): Promise<boolean> => {
+    const pedido = await onBuscarPedidoExistente(id);
+    if (!pedido) return false;
+
+    setEditarAoAbrir(true);
+    setPedidoSelecionado(pedido);
+    fecharCadastro();
+    return true;
   };
 
   const fecharDetalhes = () => {
@@ -227,6 +241,7 @@ export default function Pedidos({
 
   const salvarPedido = async (pedidoAtualizado: Pedido): Promise<void> => {
     const salvo = await onAtualizarPedido(pedidoAtualizado);
+    setEditarAoAbrir(false);
     setPedidoSelecionado(salvo);
   };
 
@@ -740,12 +755,14 @@ export default function Pedidos({
         usuarioNome={usuarioNome}
         onClose={fecharCadastro}
         onSave={onCadastrarPedido}
+        onAbrirPedidoExistente={abrirPedidoExistente}
       />
 
       {/* MODAL DE DETALHES */}
       <DetalhesPedidoModal
         isOpen={!!pedidoSelecionado}
         pedido={pedidoSelecionado}
+        editarAoAbrir={editarAoAbrir}
         pratos={pratos}
         onClose={fecharDetalhes}
         onSave={salvarPedido}
