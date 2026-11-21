@@ -67,6 +67,19 @@ export function initDatabase(): Database.Database {
       perfil TEXT NOT NULL DEFAULT 'Funcionário' CHECK(perfil IN ('Dono', 'Funcionário'))
     );
 
+    CREATE TABLE IF NOT EXISTS cardapio_pratos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome TEXT NOT NULL,
+      preco REAL NOT NULL DEFAULT 0 CHECK(preco >= 0)
+    );
+
+    CREATE TABLE IF NOT EXISTS cardapio_componentes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      prato_id INTEGER NOT NULL REFERENCES cardapio_pratos(id) ON DELETE CASCADE,
+      item_id INTEGER NOT NULL REFERENCES itens(id),
+      quantidade REAL NOT NULL CHECK(quantidade > 0)
+    );
+
     CREATE TABLE IF NOT EXISTS pedido (
       id_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
       mesa INTEGER NOT NULL,

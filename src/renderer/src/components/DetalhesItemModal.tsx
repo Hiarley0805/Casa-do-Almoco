@@ -7,9 +7,11 @@ interface DetalhesItemModalProps {
   onClose: () => void;
   onEntrada: (id: number, quantidade: number) => Promise<void>;
   onSaida: (id: number, quantidade: number) => Promise<void>;
+  onAtualizarPreco?: (id: number, novoPreco: number) => Promise<void>;
+  onRemover?: (id: number) => Promise<void>;
 }
 
-export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida }: DetalhesItemModalProps) {
+export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, onAtualizarPreco, onRemover }: DetalhesItemModalProps) {
   // Estados para gerenciar o tipo de ação ('ENTRADA' ou 'SAÍDA'), valor do input e mensagens de erro
   const [tipoMovimentacao, setTipoMovimentacao] = useState<'ENTRADA' | 'SAÍDA'>('ENTRADA'); 
   const [qtdMovimentar, setQtdMovimentar] = useState('');
@@ -20,6 +22,29 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida }:
     setQtdMovimentar('')
     setErro('')
   }, [item])
+
+  // Edição de preço
+  const [novoPreco, setNovoPreco] = useState('');
+  const [erroPreco, setErroPreco] = useState('');
+  const [sucessoPreco, setSucessoPreco] = useState(false);
+
+  useEffect(() => {
+    setErroPreco('');
+    setSucessoPreco(false);
+  }, [item?.id]);
+
+  useEffect(() => {
+    setNovoPreco(item ? String(item.preco) : '');
+  }, [item?.id, item?.preco]);
+
+  // Remoção de item
+  const [confirmandoRemocao, setConfirmandoRemocao] = useState(false);
+  const [erroRemocao, setErroRemocao] = useState('');
+
+  useEffect(() => {
+    setConfirmandoRemocao(false);
+    setErroRemocao('');
+  }, [item?.id]);
 
   // Se nenhum item foi clicado na tabela, o modal não renderiza nada
   if (!item) return null
@@ -61,6 +86,49 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida }:
       const match = mensagem.match(/Error: (.+)$/);
       if (match) mensagem = match[1];
       setErro(mensagem.toUpperCase());
+    }
+  };
+
+  const handleSalvarPreco = async () => {
+    if (!onAtualizarPreco) return;
+    setErroPreco('');
+    setSucessoPreco(false);
+
+    if (novoPreco.trim() === '' || !Number.isFinite(Number(novoPreco))) {
+      setErroPreco('INFORME UM PREÇO VÁLIDO.');
+      return;
+    }
+    const valor = Number(novoPreco);
+    if (valor < 0) {
+      setErroPreco('O PREÇO NÃO PODE SER NEGATIVO.');
+      return;
+    }
+    if (Math.round(valor * 100) / 100 === item.preco) {
+      setErroPreco('NENHUMA ALTERAÇÃO FOI FEITA.');
+      return;
+    }
+
+    try {
+      await onAtualizarPreco(item.id, valor);
+      setSucessoPreco(true);
+    } catch (err) {
+      let mensagem = err instanceof Error ? err.message : 'Erro ao atualizar preço.';
+      const match = mensagem.match(/Error: (.+)$/);
+      if (match) mensagem = match[1];
+      setErroPreco(mensagem.toUpperCase());
+    }
+  };
+
+  const handleRemover = async () => {
+    if (!onRemover) return;
+    setErroRemocao('');
+    try {
+      await onRemover(item.id);
+    } catch (err) {
+      let mensagem = err instanceof Error ? err.message : 'Erro ao remover item.';
+      const match = mensagem.match(/Error: (.+)$/);
+      if (match) mensagem = match[1];
+      setErroRemocao(mensagem.toUpperCase());
     }
   };
 
@@ -185,8 +253,108 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida }:
           )}
         </form>
 
+        {/* Editar preço (fora do <form> para não alterar o Enter da movimentação) */}
+        {onAtualizarPreco && (
+          <div className="px-5 pb-4">
+            <div className="border border-gray-200 rounded-xl p-4 bg-white space-y-3">
+              <span className="text-xs font-bold text-gray-700">Editar Preço</span>
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">
+                    Novo preço por unidade (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={novoPreco}
+                    onChange={(e) => {
+                      setNovoPreco(e.target.value);
+                      setErroPreco('');
+                      setSucessoPreco(false);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleSalvarPreco();
+                      }
+                    }}
+                    className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleSalvarPreco()}
+                  className="bg-[#5b9e31] hover:bg-[#4a8527] text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Salvar Preço
+                </button>
+              </div>
+
+              {erroPreco && (
+                <div className="flex items-center justify-between bg-red-50 border border-red-200 rounded-lg p-3 text-red-600 text-[10px] font-bold uppercase tracking-wider">
+                  <span>{erroPreco}</span>
+                  <span className="text-xs">⚠️</span>
+                </div>
+              )}
+
+              {sucessoPreco && (
+                <div className="flex items-center justify-between bg-green-50 border border-green-200 rounded-lg p-3 text-green-600 text-[10px] font-bold uppercase tracking-wider">
+                  <span>PREÇO ATUALIZADO COM SUCESSO!</span>
+                  <span className="text-xs">✓</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {/* FIM: Editar preço */}
+
+        {/* Confirmação de remoção do item */}
+        {onRemover && confirmandoRemocao && (
+          <div className="px-5 pb-4">
+            <div className="bg-red-50 border border-red-200 rounded-lg p-3 space-y-3">
+              <p className="text-red-600 text-[10px] font-bold uppercase tracking-wider">
+                TEM CERTEZA? ESTE ITEM SERÁ REMOVIDO DEFINITIVAMENTE DO ESTOQUE.
+              </p>
+              {erroRemocao && (
+                <p className="text-red-700 text-[10px] font-bold uppercase tracking-wider">
+                  {erroRemocao}
+                </p>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmandoRemocao(false)}
+                  className="text-xs font-semibold text-gray-500 hover:text-gray-700 transition-colors px-3 py-1.5 cursor-pointer"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRemover()}
+                  className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
+                >
+                  Confirmar remoção
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Rodapé do Modal */}
         <div className="p-4 bg-gray-50/50 border-t border-gray-100 flex items-center justify-end gap-3">
+          {onRemover && (
+            <button
+              type="button"
+              onClick={() => {
+                setErroRemocao('');
+                setConfirmandoRemocao(true);
+              }}
+              className="mr-auto text-xs font-semibold text-red-600 hover:text-red-700 transition-colors px-3 py-2 cursor-pointer"
+            >
+              Remover item
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}

@@ -89,6 +89,7 @@ export interface CustomApi {
   listarItens: () => Promise<ItemData[]>
   criarItem: (dados: NovoItemInput) => Promise<ItemData>
   atualizarQuantidade: (id: number, novaQtd: number) => Promise<ItemData>
+  atualizarPreco: (id: number, novoPreco: number) => Promise<ItemData>
   removerItem: (id: number) => Promise<boolean>
   buscarItemPorId: (id: number) => Promise<ItemData | null>
   registrarEntrada: (id: number, quantidade: number) => Promise<ItemData>
@@ -105,6 +106,7 @@ export interface CustomApi {
     id: number,
     dados: { email?: string; senha?: string }
   ) => Promise<UsuarioData>
+  removerUsuario: (id: number) => Promise<boolean>
   listarPedidosAbertos: () => Promise<PedidoData[]>
   listarPedidosFechados: () => Promise<PedidoData[]>
   buscarPedidoPorId: (id: number) => Promise<PedidoData | null>

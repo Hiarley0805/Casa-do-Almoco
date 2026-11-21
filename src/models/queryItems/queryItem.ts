@@ -123,6 +123,12 @@ export const QueryItem = {
     return this.buscarPorId(id)
   },
 
+  atualizarPreco(id: number, novoPreco: number): ItemModel | null {
+    const db = getDatabase()
+    db.prepare('UPDATE itens SET preco = ? WHERE id = ?').run(novoPreco, id)
+    return this.buscarPorId(id)
+  },
+
   removerItem(id: number): boolean {
     const db = getDatabase()
     const result = db.prepare('DELETE FROM itens WHERE id = ?').run(id)

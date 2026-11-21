@@ -218,11 +218,15 @@ router.delete('/:id', (req: Request, res: Response) => {
     return res.status(400).json({ message: 'id inválido' })
   }
 
-  const removido = ControladorDeItem.removerItem(id)
-  if (!removido) {
-    return res.status(404).json({ message: 'Item não encontrado' })
+  try {
+    ControladorDeItem.removerItem(id)
+    return res.json({ message: 'Item removido com sucesso' })
+  } catch (erro: any) {
+    if (erro.message === 'Item não encontrado.') {
+      return res.status(404).json({ message: 'Item não encontrado' })
+    }
+    return res.status(400).json({ message: erro.message })
   }
-  return res.json({ message: 'Item removido com sucesso' })
 })
 
 export default router

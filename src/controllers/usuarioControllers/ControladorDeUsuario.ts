@@ -133,5 +133,18 @@ export const ControladorDeUsuario = {
     const atualizada = QueryUsuario.atualizarCredenciais(id, novoEmail, senhaFinal)
     if (!atualizada) throw new Error('Usuário não encontrado.')
     return atualizada
+  },
+
+  removerUsuario(id: number): boolean {
+    const usuario = QueryUsuario.buscarPorId(id)
+    if (!usuario) throw new Error('Usuário não encontrado.')
+
+    if (usuario.perfil === 'Dono' && QueryUsuario.contarPorPerfil('Dono') <= 1) {
+      throw new Error('Não é possível remover o último usuário com perfil Dono.')
+    }
+
+    const removido = QueryUsuario.removerUsuario(id)
+    if (!removido) throw new Error('Usuário não encontrado.')
+    return true
   }
 }

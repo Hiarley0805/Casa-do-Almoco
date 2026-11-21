@@ -77,6 +77,18 @@ export const QueryUsuario = {
 
     const atualizada = this.buscarLinhaPorId(id)
     return atualizada ? paraModelo(atualizada) : null
+  },
+
+  contarPorPerfil(perfil: Perfil): number {
+    const linha = getDatabase()
+      .prepare('SELECT COUNT(*) AS total FROM user WHERE perfil = ?')
+      .get(perfil) as { total: number }
+    return Number(linha.total)
+  },
+
+  removerUsuario(id: number): boolean {
+    const resultado = getDatabase().prepare('DELETE FROM user WHERE id_user = ?').run(id)
+    return resultado.changes > 0
   }
 }
 

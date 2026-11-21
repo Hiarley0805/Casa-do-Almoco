@@ -58,7 +58,7 @@ describe('US1 - Cadastro de itens no estoque', () => {
     ).toThrow('A quantidade mínima deve ser maior que zero.')
   })
 
-  it('CA3 - qtdMinima igual a zero é rejeitada', () => {
+  it('CA3.1 - qtdMinima igual a zero é rejeitada', () => {
     expect(() =>
       ControladorDeItem.criarItem({
         nome: 'Feijão',
@@ -69,7 +69,7 @@ describe('US1 - Cadastro de itens no estoque', () => {
     ).toThrow('A quantidade mínima deve ser maior que zero.')
   })
 
-  it('CA3 - qtdMinima negativa é rejeitada', () => {
+  it('CA3.2 - qtdMinima negativa é rejeitada', () => {
     expect(() =>
       ControladorDeItem.criarItem({
         nome: 'Feijão',
@@ -145,7 +145,7 @@ describe('US2 - Movimentação de estoque', () => {
     expect(ControladorDeItem.buscarPorId(id)?.qtdAtual).toBe(10)
   })
 
-  it.each([0, -5])('CA4 - quantidade %s é rejeitada', (valor) => {
+  it.each([0, -5])('CA4 - quantidade zero ou negativa é rejeitada', (valor) => {
     expect(() => ControladorDeItem.registrarEntrada(id, valor)).toThrow('maior que zero')
     expect(() => ControladorDeItem.registrarSaida(id, valor)).toThrow('maior que zero')
   })
@@ -159,7 +159,7 @@ describe('US2 - Movimentação de estoque', () => {
   })
 })
 
-describe('Validação de quantidade por categoria', () => {
+describe('[Regra Adicional] Validação de Categoria', () => {
   beforeEach(() => {
     getDatabase().exec('DELETE FROM itens')
   })
@@ -387,6 +387,197 @@ describe('US4 - Alertas de estoque mínimo e função notificacao', () => {
 
     cancelar()
     spyNotificacao.mockRestore()
+  })
+})
+
+describe('[Extra] Edição de preço do item', () => {
+  beforeEach(() => {
+    getDatabase().exec('DELETE FROM itens')
+  })
+
+  const novoItem = () =>
+    ControladorDeItem.criarItem({
+      nome: 'Arroz',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 20,
+      qtdMinima: 10,
+      qtdAtual: 30
+    })
+
+  it('atualiza o preço, persiste e não altera as outras colunas', () => {
+    const item = novoItem()
+
+    const atualizado = ControladorDeItem.atualizarPreco(item.id, 25.5)
+    expect(atualizado.preco).toBe(25.5)
+
+    const lido = ControladorDeItem.buscarPorId(item.id)
+    expect(lido?.preco).toBe(25.5)
+    expect(lido?.nome).toBe('Arroz')
+    expect(lido?.categoria).toBe('Alimentos Não Perecíveis')
+    expect(lido?.qtdAtual).toBe(30)
+    expect(lido?.qtdMinima).toBe(10)
+  })
+
+  it('arredonda o preço para 2 casas decimais', () => {
+    const item = novoItem()
+    expect(ControladorDeItem.atualizarPreco(item.id, 19.999).preco).toBe(20)
+    expect(ControladorDeItem.atualizarPreco(item.id, 10.126).preco).toBe(10.13)
+  })
+
+  it('aceita preço igual a zero', () => {
+    const item = novoItem()
+    expect(ControladorDeItem.atualizarPreco(item.id, 0).preco).toBe(0)
+  })
+
+  it('rejeita preço negativo e mantém o preço antigo', () => {
+    const item = novoItem()
+    expect(() => ControladorDeItem.atualizarPreco(item.id, -1)).toThrow(
+      'O preço não pode ser negativo.'
+    )
+    expect(ControladorDeItem.buscarPorId(item.id)?.preco).toBe(20)
+  })
+
+  it('rejeita NaN, Infinity e valores que não são número (IPC não valida tipos)', () => {
+    const item = novoItem()
+    expect(() => ControladorDeItem.atualizarPreco(item.id, NaN)).toThrow(
+      'O preço deve ser um número válido.'
+    )
+    expect(() => ControladorDeItem.atualizarPreco(item.id, Infinity)).toThrow(
+      'O preço deve ser um número válido.'
+    )
+    expect(() => ControladorDeItem.atualizarPreco(item.id, '12' as any)).toThrow(
+      'O preço deve ser um número válido.'
+    )
+    expect(ControladorDeItem.buscarPorId(item.id)?.preco).toBe(20)
+  })
+
+  it('rejeita preço que causaria overflow de ponto flutuante ou valor muito alto', () => {
+    const item = novoItem()
+
+    // 1e308 passa no Number.isFinite inicial, mas estoura ao multiplicar por 100
+    expect(() => ControladorDeItem.atualizarPreco(item.id, 1e308)).toThrow(
+      'O preço informado é grande demais.'
+    )
+
+    // Valor acima do teto comercial (1 milhão)
+    expect(() => ControladorDeItem.atualizarPreco(item.id, 1000001)).toThrow(
+      'O preço máximo permitido é R$ 1.000.000,00.'
+    )
+
+    expect(ControladorDeItem.buscarPorId(item.id)?.preco).toBe(20)
+  })
+
+  it('rejeita item inexistente', () => {
+    expect(() => ControladorDeItem.atualizarPreco(999, 10)).toThrow('Item não encontrado.')
+  })
+
+  it('item em alerta continua em alerta e a lista de alertas traz o preço novo', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Feijão',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 8,
+      qtdMinima: 10,
+      qtdAtual: 2
+    })
+
+    ControladorDeItem.atualizarPreco(item.id, 9.5)
+
+    const alertas = ControladorDeItem.listarNotificacoes()
+    expect(alertas).toHaveLength(1)
+    expect(alertas[0].id).toBe(item.id)
+    expect(alertas[0].preco).toBe(9.5)
+  })
+})
+
+describe('[Extra] Remoção de item do estoque', () => {
+  beforeEach(() => {
+    getDatabase().exec('DELETE FROM itens')
+  })
+
+  it('remove item sem estoque e ele some da listagem', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Arroz',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 20,
+      qtdMinima: 10
+    })
+
+    expect(ControladorDeItem.removerItem(item.id)).toBe(true)
+    expect(ControladorDeItem.buscarPorId(item.id)).toBeNull()
+    expect(ControladorDeItem.listarItens()).toHaveLength(0)
+  })
+
+  it('bloqueia a remoção de item com estoque maior que zero', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Arroz',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 20,
+      qtdMinima: 10,
+      qtdAtual: 5
+    })
+
+    expect(() => ControladorDeItem.removerItem(item.id)).toThrow(
+      'Não é possível remover um item com estoque'
+    )
+    expect(ControladorDeItem.buscarPorId(item.id)).not.toBeNull()
+  })
+
+  it('permite remover depois que a saída zera o estoque', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Arroz',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 20,
+      qtdMinima: 10,
+      qtdAtual: 5
+    })
+
+    ControladorDeItem.registrarSaida(item.id, 5)
+
+    expect(ControladorDeItem.removerItem(item.id)).toBe(true)
+    expect(ControladorDeItem.buscarPorId(item.id)).toBeNull()
+  })
+
+  it('rejeita item inexistente', () => {
+    expect(() => ControladorDeItem.removerItem(999)).toThrow('Item não encontrado.')
+  })
+
+  it('os demais itens permanecem intactos', () => {
+    const a = ControladorDeItem.criarItem({
+      nome: 'Arroz',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 20,
+      qtdMinima: 10
+    })
+    const b = ControladorDeItem.criarItem({
+      nome: 'Feijão',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 9,
+      qtdMinima: 5,
+      qtdAtual: 8
+    })
+
+    ControladorDeItem.removerItem(a.id)
+
+    const restantes = ControladorDeItem.listarItens()
+    expect(restantes).toHaveLength(1)
+    expect(restantes[0].id).toBe(b.id)
+    expect(restantes[0].nome).toBe('Feijão')
+    expect(restantes[0].preco).toBe(9)
+    expect(restantes[0].qtdAtual).toBe(8)
+  })
+
+  it('o alerta do item removido sai da lista de alertas', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Arroz',
+      categoria: 'Alimentos Não Perecíveis',
+      preco: 20,
+      qtdMinima: 10
+    })
+    expect(ControladorDeItem.listarNotificacoes()).toHaveLength(1)
+
+    ControladorDeItem.removerItem(item.id)
+
+    expect(ControladorDeItem.listarNotificacoes()).toHaveLength(0)
   })
 })
 

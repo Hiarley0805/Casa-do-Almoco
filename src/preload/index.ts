@@ -7,6 +7,8 @@ const api = {
   criarItem: (dados: unknown) => ipcRenderer.invoke('itens:criar', dados),
   atualizarQuantidade: (id: number, novaQtd: number) =>
     ipcRenderer.invoke('itens:atualizar-qtd', { id, novaQtd }),
+  atualizarPreco: (id: number, novoPreco: number) =>
+    ipcRenderer.invoke('itens:atualizar-preco', { id, novoPreco }),
   removerItem: (id: number) => ipcRenderer.invoke('itens:remover', id),
   buscarItemPorId: (id: number) => ipcRenderer.invoke('itens:buscar-id', id),
   registrarEntrada: (id: number, quantidade: number) =>
@@ -30,6 +32,7 @@ const api = {
     ipcRenderer.invoke('usuarios:autenticar', { email, senha }),
   atualizarCredenciais: (id: number, dados: unknown) =>
     ipcRenderer.invoke('usuarios:atualizar-credenciais', { id, dados }),
+  removerUsuario: (id: number) => ipcRenderer.invoke('usuarios:remover', id),
   listarPedidosAbertos: () => ipcRenderer.invoke('pedidos:listar-abertos'),
   listarPedidosFechados: () => ipcRenderer.invoke('pedidos:listar-fechados'),
   buscarPedidoPorId: (id: number) => ipcRenderer.invoke('pedidos:buscar-id', id),
