@@ -33,8 +33,9 @@ function paraPedido(dados: PedidoData): Pedido {
     fechadoPor: dados.fechadoPor ?? undefined,
     total: dados.valor,
     itens: dados.itens.map((item) => ({
-      id: item.pratoId,
+      id: item.id,
       pratoId: item.pratoId,
+      tipo: item.pratoId === null ? 'avulso' : 'prato',
       nome: item.nome,
       quantidade: item.quantidade,
       precoUnitario: item.precoUnitario,
@@ -44,7 +45,8 @@ function paraPedido(dados: PedidoData): Pedido {
 }
 
 function paraItensDeEntrada(itens: ItemPedido[]): ItemPedidoEntrada[] {
-  return itens.map(({ pratoId, quantidade, nome }) => {
+  return itens.map(({ pratoId, quantidade, nome, precoUnitario }) => {
+    if (pratoId === null) return { pratoId: null, nome, precoUnitario, quantidade }
     const id = Number(pratoId)
     if (!Number.isSafeInteger(id) || id <= 0) {
       throw new Error(`Selecione um prato do cardápio para "${nome}".`)

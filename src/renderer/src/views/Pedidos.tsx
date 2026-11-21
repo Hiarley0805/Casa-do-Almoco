@@ -8,7 +8,8 @@ export type StatusPedido = 'aberto' | 'fechado';
 
 export interface ItemPedido {
   id: string | number;
-  pratoId: string | number;
+  pratoId: string | number | null;
+  tipo: 'prato' | 'avulso';
   nome: string;
   quantidade: number;
   precoUnitario: number;
