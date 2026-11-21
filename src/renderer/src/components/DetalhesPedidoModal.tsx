@@ -1,16 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 
 import type { ItemPedido, Pedido, PratoCardapio } from "../views/Pedidos";
+import SeletorItemPedido from "./SeletorItemPedido";
+import { arredondarMoedaPedido } from "../../../models/Pedido";
 import { extrairMensagemErro } from "../utils/erroIpc";
-
-type ItemFormulario = {
-  identificador: string;
-  pratoId: string | number;
-  nome: string;
-  quantidade: string;
-  precoUnitario: number;
-  subtotal?: number;
-};
+import {
+  incluirItemFormulario,
+  type ItemFormulario,
+  type NovoItemFormulario,
+} from "../utils/itensPedido";
 
 interface DetalhesPedidoModalProps {
   isOpen: boolean;
@@ -101,7 +99,7 @@ export default function DetalhesPedidoModal({
         return soma;
       }
 
-      return soma + quantidade * item.precoUnitario;
+      return soma + arredondarMoedaPedido(quantidade * item.precoUnitario);
     }, 0);
   }, [itens]);
 
@@ -114,6 +112,7 @@ export default function DetalhesPedidoModal({
       pedido.itens.map((item) => ({
         identificador: String(item.id),
         pratoId: item.pratoId,
+        tipo: item.tipo,
         nome: item.nome,
         quantidade: String(item.quantidade),
         precoUnitario: item.precoUnitario,
@@ -167,6 +166,7 @@ export default function DetalhesPedidoModal({
       pedido.itens.map((item) => ({
         identificador: String(item.id),
         pratoId: item.pratoId,
+        tipo: item.tipo,
         nome: item.nome,
         quantidade: String(item.quantidade),
         precoUnitario: item.precoUnitario,
@@ -182,6 +182,12 @@ export default function DetalhesPedidoModal({
     setEditando(false);
   };
 
+  const adicionarItem = (item: NovoItemFormulario) => {
+    limparErro();
+    const novo = { ...item, identificador: gerarIdentificador() };
+    setItens((atuais) => incluirItemFormulario(atuais, novo));
+  };
+
   const adicionarPrato = () => {
     setErro("");
 
@@ -195,37 +201,12 @@ export default function DetalhesPedidoModal({
       return;
     }
 
-    const quantidade = Number(quantidadePrato);
-
-    setItens((anteriores) => {
-      const existente = anteriores.find(
-        (item) =>
-          String(item.pratoId) === String(pratoAtual.id)
-      );
-
-      if (existente) {
-        return anteriores.map((item) =>
-          item.identificador === existente.identificador
-            ? {
-                ...item,
-                quantidade: String(
-                  Number(item.quantidade) + quantidade
-                ),
-              }
-            : item
-        );
-      }
-
-      return [
-        ...anteriores,
-        {
-          identificador: gerarIdentificador(),
-          pratoId: pratoAtual.id,
-          nome: pratoAtual.nome,
-          quantidade: String(quantidade),
-          precoUnitario: Number(pratoAtual.preco) || 0,
-        },
-      ];
+    adicionarItem({
+      pratoId: pratoAtual.id,
+      tipo: "prato",
+      nome: pratoAtual.nome,
+      quantidade: quantidadePrato,
+      precoUnitario: Number(pratoAtual.preco) || 0,
     });
 
     setPratoSelecionado("");
@@ -295,10 +276,11 @@ export default function DetalhesPedidoModal({
       return {
         id: item.identificador,
         pratoId: item.pratoId,
+        tipo: item.tipo,
         nome: item.nome,
         quantidade,
         precoUnitario: item.precoUnitario,
-        subtotal: quantidade * item.precoUnitario,
+        subtotal: arredondarMoedaPedido(quantidade * item.precoUnitario),
       };
     });
 
@@ -476,103 +458,108 @@ export default function DetalhesPedidoModal({
                   Adicionar itens
                 </h3>
 
-                <div className="rounded-lg border border-gray-200 p-3">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_100px]">
-                    <div>
-                      <label
-                        htmlFor="detalhes-busca-prato"
-                        className="mb-1.5 block text-xs font-medium text-gray-700"
-                      >
-                        Buscar prato
-                      </label>
+                <SeletorItemPedido
+                  desabilitado={salvando}
+                  onAdicionarAvulso={adicionarItem}
+                >
+                  <div className="rounded-lg border border-gray-200 p-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_100px]">
+                      <div>
+                        <label
+                          htmlFor="detalhes-busca-prato"
+                          className="mb-1.5 block text-xs font-medium text-gray-700"
+                        >
+                          Buscar prato
+                        </label>
 
-                      <input
-                        id="detalhes-busca-prato"
-                        type="text"
-                        value={buscaPrato}
-                        onChange={(event) => {
-                          setBuscaPrato(event.target.value);
-                          setPratoSelecionado("");
-                          limparErro();
-                        }}
-                        placeholder="Digite o nome do prato..."
-                        disabled={salvando}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none transition placeholder:text-gray-400 focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="detalhes-quantidade-prato"
-                        className="mb-1.5 block text-xs font-medium text-gray-700"
-                      >
-                        Quantidade
-                      </label>
-
-                      <input
-                        id="detalhes-quantidade-prato"
-                        type="number"
-                        min="0.001"
-                        step="0.001"
-                        value={quantidadePrato}
-                        onChange={(event) => {
-                          setQuantidadePrato(event.target.value);
-                          limparErro();
-                        }}
-                        disabled={salvando}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none transition focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="mt-2 max-h-36 overflow-y-auto rounded-md border border-gray-200">
-                    {pratosFiltrados.length === 0 ? (
-                      <div className="px-3 py-4 text-center text-xs text-gray-500">
-                        Nenhum prato encontrado.
+                        <input
+                          id="detalhes-busca-prato"
+                          type="text"
+                          value={buscaPrato}
+                          onChange={(event) => {
+                            setBuscaPrato(event.target.value);
+                            setPratoSelecionado("");
+                            limparErro();
+                          }}
+                          placeholder="Digite o nome do prato..."
+                          disabled={salvando}
+                          className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none transition placeholder:text-gray-400 focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100"
+                        />
                       </div>
-                    ) : (
-                      pratosFiltrados.map((prato) => {
-                        const selecionado =
-                          String(prato.id) === pratoSelecionado;
 
-                        return (
-                          <button
-                            key={prato.id}
-                            type="button"
-                            onClick={() => {
-                              setPratoSelecionado(String(prato.id));
-                              limparErro();
-                            }}
-                            disabled={salvando}
-                            className={`flex w-full items-center justify-between gap-3 border-b border-gray-100 px-3 py-2.5 text-left last:border-b-0 ${
-                              selecionado
-                                ? "bg-[#5b9e31]/10"
-                                : "bg-white hover:bg-gray-50"
-                            }`}
-                          >
-                            <span className="min-w-0 truncate text-xs font-medium text-gray-800">
-                              {prato.nome}
-                            </span>
+                      <div>
+                        <label
+                          htmlFor="detalhes-quantidade-prato"
+                          className="mb-1.5 block text-xs font-medium text-gray-700"
+                        >
+                          Quantidade
+                        </label>
 
-                            <span className="shrink-0 text-xs font-semibold text-gray-700">
-                              {formatarMoeda(Number(prato.preco) || 0)}
-                            </span>
-                          </button>
-                        );
-                      })
-                    )}
+                        <input
+                          id="detalhes-quantidade-prato"
+                          type="number"
+                          min="0.001"
+                          step="0.001"
+                          value={quantidadePrato}
+                          onChange={(event) => {
+                            setQuantidadePrato(event.target.value);
+                            limparErro();
+                          }}
+                          disabled={salvando}
+                          className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none transition focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="mt-2 max-h-36 overflow-y-auto rounded-md border border-gray-200">
+                      {pratosFiltrados.length === 0 ? (
+                        <div className="px-3 py-4 text-center text-xs text-gray-500">
+                          Nenhum prato encontrado.
+                        </div>
+                      ) : (
+                        pratosFiltrados.map((prato) => {
+                          const selecionado =
+                            String(prato.id) === pratoSelecionado;
+
+                          return (
+                            <button
+                              key={prato.id}
+                              type="button"
+                              onClick={() => {
+                                setPratoSelecionado(String(prato.id));
+                                limparErro();
+                              }}
+                              disabled={salvando}
+                              className={`flex w-full items-center justify-between gap-3 border-b border-gray-100 px-3 py-2.5 text-left last:border-b-0 ${
+                                selecionado
+                                  ? "bg-[#5b9e31]/10"
+                                  : "bg-white hover:bg-gray-50"
+                              }`}
+                            >
+                              <span className="min-w-0 truncate text-xs font-medium text-gray-800">
+                                {prato.nome}
+                              </span>
+
+                              <span className="shrink-0 text-xs font-semibold text-gray-700">
+                                {formatarMoeda(Number(prato.preco) || 0)}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={adicionarPrato}
+                      disabled={salvando || !pratoAtual}
+                      className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-[#5b9e31] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#4a8527] disabled:cursor-not-allowed disabled:bg-gray-300"
+                    >
+                      <span className="text-base leading-none">+</span>
+                      Adicionar prato
+                    </button>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={adicionarPrato}
-                    disabled={salvando || !pratoAtual}
-                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-[#5b9e31] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#4a8527] disabled:cursor-not-allowed disabled:bg-gray-300"
-                  >
-                    <span className="text-base leading-none">+</span>
-                    Adicionar prato
-                  </button>
-                </div>
+                </SeletorItemPedido>
               </section>
             )}
 
@@ -623,7 +610,7 @@ export default function DetalhesPedidoModal({
                           const quantidade = Number(item.quantidade);
 
                           const subtotal = editando
-                            ? (Number.isFinite(quantidade) ? quantidade : 0) * item.precoUnitario
+                            ? arredondarMoedaPedido((Number.isFinite(quantidade) ? quantidade : 0) * item.precoUnitario)
                             : item.subtotal ?? 0;
 
                           return (
@@ -632,9 +619,16 @@ export default function DetalhesPedidoModal({
                               className="border-b border-gray-100 last:border-b-0"
                             >
                               <td className="px-3 py-2.5">
-                                <span className="block max-w-[220px] truncate text-xs font-medium text-gray-800">
-                                  {item.nome}
-                                </span>
+                                <div className="flex items-center gap-2">
+                                  <span className="max-w-[220px] truncate text-xs font-medium text-gray-800">
+                                    {item.nome}
+                                  </span>
+                                  {item.tipo === "avulso" && (
+                                    <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
+                                      Avulso
+                                    </span>
+                                  )}
+                                </div>
 
                                 <span className="mt-0.5 block text-[10px] text-gray-400">
                                   {formatarMoeda(item.precoUnitario)} / un.

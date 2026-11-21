@@ -1,8 +1,13 @@
 import { ItemModel } from '../../models/Item'
-import { PedidoModel } from '../../models/Pedido'
+import {
+  consolidarItensPedido,
+  normalizarItemAvulso,
+  type ItemPedidoEntrada,
+  type PedidoModel
+} from '../../models/Pedido'
 import { QueryCardapio } from '../../models/queryCardapio/queryCardapio'
 import { QueryItem } from '../../models/queryItems/queryItem'
-import { QueryPedido, ItemPedidoEntrada } from '../../models/queryPedido/queryPedido'
+import { QueryPedido } from '../../models/queryPedido/queryPedido'
 
 export interface FechamentoPedido {
   pedido: PedidoModel
@@ -34,19 +39,26 @@ function normalizarItens(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[] {
     throw new Error('O pedido precisa ter ao menos um item.')
   }
 
-  const somados = new Map<number, number>()
-  for (const item of itens) {
-    if (!item || !Number.isInteger(item.pratoId) || item.pratoId <= 0) {
+  const normalizados = itens.map((item): ItemPedidoEntrada => {
+    if (!item) throw new Error('Item do pedido inválido.')
+    const qtd = typeof item.quantidade === 'number' ? arredondarQtd(item.quantidade) : NaN
+    if (item.pratoId == null) {
+      const avulso = normalizarItemAvulso(item.nome, item.precoUnitario)
+      if (!Number.isFinite(qtd) || qtd <= 0) {
+        throw new Error(`Informe uma quantidade válida para ${avulso.nome} (maior que zero).`)
+      }
+      return { ...avulso, quantidade: qtd }
+    }
+
+    if (!Number.isSafeInteger(item.pratoId) || item.pratoId <= 0) {
       throw new Error('Identificador de prato inválido.')
     }
 
-    // Os itens do pedido vêm do cardápio, não diretamente da tabela de estoque
     const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
     if (!prato) {
       throw new Error('Prato não encontrado no cardápio.')
     }
 
-    const qtd = typeof item.quantidade === 'number' ? arredondarQtd(item.quantidade) : NaN
     if (!Number.isFinite(qtd) || qtd <= 0) {
       throw new Error(`Informe uma quantidade válida para ${prato.nome} (maior que zero).`)
     }
@@ -61,10 +73,10 @@ function normalizarItens(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[] {
       throw new Error(`${prato.nome} não aceita quantidade decimal. Use um número inteiro.`)
     }
 
-    somados.set(prato.id, arredondarQtd((somados.get(prato.id) ?? 0) + qtd))
-  }
+    return { pratoId: prato.id, quantidade: qtd }
+  })
 
-  return Array.from(somados, ([pratoId, quantidade]) => ({ pratoId, quantidade }))
+  return consolidarItensPedido(normalizados)
 }
 
 export const ControladorDePedido = {
@@ -146,6 +158,7 @@ export const ControladorDePedido = {
     // Valida disponibilidade com base na composição de cada prato no estoque
     const consumoPorItem = new Map<number, { nome: string; necessario: number }>()
     for (const item of pedido.itens) {
+      if (item.pratoId == null) continue
       const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
       if (!prato) {
         throw new Error(`Prato "${item.nome}" não encontrado no cardápio.`)

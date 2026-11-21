@@ -20,6 +20,56 @@ const criarTabelaComponentes = `
   );
 `
 
+const criarTabelaItemPedido = `
+  CREATE TABLE IF NOT EXISTS item_pedido (
+    id_item_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
+    id_pedido INTEGER NOT NULL,
+    id_prato INTEGER,
+    nome_avulso TEXT,
+    quantidade REAL NOT NULL CHECK(quantidade > 0),
+    preco_unitario REAL NOT NULL,
+    UNIQUE (id_pedido, id_prato),
+    CHECK (
+      (id_prato IS NOT NULL AND nome_avulso IS NULL)
+      OR (id_prato IS NULL AND nome_avulso IS NOT NULL
+          AND length(trim(nome_avulso)) > 2 AND preco_unitario >= 0)
+    ),
+    FOREIGN KEY (id_pedido) REFERENCES pedido(id_pedido) ON DELETE CASCADE,
+    FOREIGN KEY (id_prato) REFERENCES cardapio_pratos(id)
+  );
+`
+
+function migrarSchemaItemPedido(db: Database.Database): void {
+  db.transaction(() => {
+    const colunas = db.pragma('table_info(item_pedido)') as { name: string; notnull: number }[]
+    const pratoOpcional = colunas.some(({ name, notnull }) => name === 'id_prato' && notnull === 0)
+    if (pratoOpcional && colunas.some(({ name }) => name === 'nome_avulso')) return
+
+    const objetos = db.prepare(
+      `SELECT sql FROM sqlite_schema
+       WHERE tbl_name = 'item_pedido' AND type IN ('index', 'trigger') AND sql IS NOT NULL`
+    ).all() as { sql: string }[]
+    const lerSequencia = db.prepare('SELECT seq FROM sqlite_sequence WHERE name = ?')
+    const anterior = lerSequencia.get('item_pedido') as { seq: number } | undefined
+
+    // As FKs desta tabela apontam para os pais, que permanecem intactos durante a migração.
+    db.exec('ALTER TABLE item_pedido RENAME TO item_pedido_old')
+    db.exec(criarTabelaItemPedido)
+    db.exec(`
+      INSERT INTO item_pedido (id_item_pedido, id_pedido, id_prato, quantidade, preco_unitario)
+      SELECT id_item_pedido, id_pedido, id_prato, quantidade, preco_unitario FROM item_pedido_old;
+      DROP TABLE item_pedido_old;
+    `)
+
+    const atual = lerSequencia.get('item_pedido') as { seq: number } | undefined
+    if (anterior && anterior.seq > (atual?.seq ?? 0)) {
+      db.prepare("DELETE FROM sqlite_sequence WHERE name = 'item_pedido'").run()
+      db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('item_pedido', ?)").run(anterior.seq)
+    }
+    for (const objeto of objetos) db.exec(objeto.sql)
+  }).immediate()
+}
+
 function atualizarSchemaCardapio(db: Database.Database): void {
   db.transaction(() => {
     const colunasPrato = db.pragma('table_info(cardapio_pratos)') as { name: string }[]
@@ -158,16 +208,7 @@ export function initDatabase(): Database.Database {
       fechado_em TEXT
     );
 
-    CREATE TABLE IF NOT EXISTS item_pedido (
-      id_item_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
-      id_pedido INTEGER NOT NULL,
-      id_prato INTEGER NOT NULL,
-      quantidade REAL NOT NULL CHECK(quantidade > 0),
-      preco_unitario REAL NOT NULL,
-      UNIQUE (id_pedido, id_prato),
-      FOREIGN KEY (id_pedido) REFERENCES pedido(id_pedido) ON DELETE CASCADE,
-      FOREIGN KEY (id_prato) REFERENCES cardapio_pratos(id)
-    );
+    ${criarTabelaItemPedido}
 
     CREATE UNIQUE INDEX IF NOT EXISTS um_pedido_aberto_por_mesa ON pedido(mesa) WHERE status = 'aberto';
     CREATE TRIGGER IF NOT EXISTS bloquear_alteracao_pedido_fechado
@@ -177,6 +218,7 @@ export function initDatabase(): Database.Database {
       SELECT RAISE(ABORT, 'Pedido fechado não pode ter valor ou dados alterados.');
     END;
   `)
+  migrarSchemaItemPedido(db)
   atualizarSchemaCardapio(db)
 
   /*

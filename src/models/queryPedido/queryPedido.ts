@@ -1,5 +1,12 @@
 import { getDatabase } from '../../main/database'
-import type { ItensDoPedido, PedidoModel } from '../Pedido'
+import {
+  arredondarMoedaPedido,
+  consolidarItensPedido,
+  normalizarItemAvulso,
+  type ItemPedidoEntrada,
+  type ItensDoPedido,
+  type PedidoModel
+} from '../Pedido'
 import { QueryCardapio } from '../queryCardapio/queryCardapio'
 import { QueryItem } from '../queryItems/queryItem'
 
@@ -16,25 +23,19 @@ export interface PedidoRow {
 export interface ItemPedidoRow {
   id_item_pedido: number
   id_pedido: number
-  id_prato: number
+  id_prato: number | null
+  nome_avulso: string | null
   quantidade: number
   preco_unitario: number
 }
 
-export interface ItemPedidoEntrada {
-  pratoId: number
-  quantidade: number
-}
+export type { ItemPedidoEntrada } from '../Pedido'
 
 /** Converte timestamp do SQLite ou ISO para string ISO UTC. */
 function paraIsoUtc(valor: string | null): string | null {
   if (!valor) return null
   if (valor.includes('T')) return valor.endsWith('Z') ? valor : `${valor}Z`
   return `${valor.replace(' ', 'T')}Z`
-}
-
-function arredondarMoeda(valor: number): number {
-  return Math.round(valor * 100) / 100
 }
 
 function arredondarQtd(valor: number, casas = 3): number {
@@ -44,19 +45,20 @@ function arredondarQtd(valor: number, casas = 3): number {
 
 function mapearItemPedido(row: ItemPedidoRow, nomePrato?: string): ItensDoPedido {
   const quantidade = Number(row.quantidade)
-  const precoUnitario = arredondarMoeda(Number(row.preco_unitario))
+  const precoUnitario = arredondarMoedaPedido(Number(row.preco_unitario))
   return {
+    id: row.id_item_pedido,
     pratoId: row.id_prato,
-    nome: nomePrato ?? `Prato #${row.id_prato}`,
+    nome: row.nome_avulso ?? nomePrato ?? `Prato #${row.id_prato}`,
     precoUnitario,
     quantidade,
-    subTotal: arredondarMoeda(quantidade * precoUnitario)
+    subTotal: arredondarMoedaPedido(quantidade * precoUnitario)
   }
 }
 
 function mapearPedido(row: PedidoRow, itens: ItensDoPedido[]): PedidoModel {
   // Usa o valor salvo na tabela pedido (mantido sincronizado enquanto aberto e congelado após fechado)
-  const valorPersistido = arredondarMoeda(Number(row.valor ?? 0))
+  const valorPersistido = arredondarMoedaPedido(Number(row.valor ?? 0))
   return {
     id: row.id_pedido,
     mesa: row.mesa,
@@ -81,34 +83,50 @@ function sincronizarValorPedidoAberto(idPedido: number): void {
     throw new Error('Pedido fechado ou inexistente não pode ter o valor alterado.')
   }
 
-  const somaRow = db
+  const itens = db
     .prepare(
-      `SELECT COALESCE(SUM(quantidade * preco_unitario), 0) AS total
-       FROM item_pedido
-       WHERE id_pedido = ?`
+      'SELECT quantidade, preco_unitario FROM item_pedido WHERE id_pedido = ?'
     )
-    .get(idPedido) as { total: number }
+    .all(idPedido) as Pick<ItemPedidoRow, 'quantidade' | 'preco_unitario'>[]
 
-  const novoValor = arredondarMoeda(Number(somaRow?.total ?? 0))
+  const total = itens.reduce(
+    (soma, { quantidade, preco_unitario }) =>
+      soma + arredondarMoedaPedido(quantidade * arredondarMoedaPedido(preco_unitario)),
+    0
+  )
+  const novoValor = arredondarMoedaPedido(total)
+  if (!Number.isFinite(novoValor)) throw new Error('O valor total do pedido é muito grande.')
   db.prepare("UPDATE pedido SET valor = ? WHERE id_pedido = ? AND status = 'aberto'").run(
     novoValor,
     idPedido
   )
 }
 
-function consolidarItens(itens: ItemPedidoEntrada[]): Map<number, number> {
-  const consolidados = new Map<number, number>()
-  for (const item of itens) {
-    if (!item || !Number.isInteger(item.pratoId) || item.pratoId <= 0) {
-      throw new Error('Identificador de prato inválido.')
-    }
-    if (!Number.isFinite(item.quantidade) || item.quantidade <= 0) {
-      throw new Error('Quantidade deve ser maior que zero.')
-    }
-    const atual = consolidados.get(item.pratoId) ?? 0
-    consolidados.set(item.pratoId, arredondarQtd(atual + item.quantidade))
+function validarItem(item: ItemPedidoEntrada): ItemPedidoEntrada {
+  if (!item || !Number.isFinite(item.quantidade) || item.quantidade <= 0) {
+    throw new Error('Quantidade do item deve ser maior que zero.')
   }
-  return consolidados
+  if (item.pratoId == null) {
+    return { ...normalizarItemAvulso(item.nome, item.precoUnitario), quantidade: item.quantidade }
+  }
+  if (!Number.isSafeInteger(item.pratoId) || item.pratoId <= 0) {
+    throw new Error('Identificador de prato inválido.')
+  }
+  return item
+}
+
+function inserirLinhaPedido(idPedido: number, item: ItemPedidoEntrada, precoAnterior?: number): void {
+  const avulso = item.pratoId == null
+  const preco = avulso
+    ? item.precoUnitario
+    : precoAnterior ?? QueryCardapio.buscarPratoPorId(item.pratoId)?.preco
+  if (preco === undefined) {
+    throw new Error(`Prato com ID ${item.pratoId} não encontrado no cardápio.`)
+  }
+  getDatabase().prepare(
+    `INSERT INTO item_pedido (id_pedido, id_prato, nome_avulso, quantidade, preco_unitario)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run(idPedido, item.pratoId ?? null, avulso ? item.nome : null, item.quantidade, preco)
 }
 
 function buscarNomesPratosPorIds(idsPratos: number[]): Map<number, string> {
@@ -127,6 +145,15 @@ function buscarNomesPratosPorIds(idsPratos: number[]): Map<number, string> {
   return nomes
 }
 
+function mapearItensPedido(rows: ItemPedidoRow[]) {
+  const ids = rows.map((row) => row.id_prato).filter((id) => id !== null)
+  const nomes = buscarNomesPratosPorIds([...new Set(ids)])
+  return rows.map((row) => ({
+    idPedido: row.id_pedido,
+    item: mapearItemPedido(row, row.id_prato === null ? undefined : nomes.get(row.id_prato))
+  }))
+}
+
 export const QueryPedido = {
   buscarItensDoPedido(idPedido: number): ItensDoPedido[] {
     if (!Number.isInteger(idPedido) || idPedido <= 0) return []
@@ -135,10 +162,7 @@ export const QueryPedido = {
       .prepare('SELECT * FROM item_pedido WHERE id_pedido = ? ORDER BY id_item_pedido ASC')
       .all(idPedido) as ItemPedidoRow[]
 
-    const idsPratos = [...new Set(rows.map((r) => r.id_prato))]
-    const nomesPorPrato = buscarNomesPratosPorIds(idsPratos)
-
-    return rows.map((r) => mapearItemPedido(r, nomesPorPrato.get(r.id_prato)))
+    return mapearItensPedido(rows).map(({ item }) => item)
   },
 
   buscarPorId(id: number): PedidoModel | null {
@@ -171,13 +195,11 @@ export const QueryPedido = {
     const itens = db
       .prepare('SELECT * FROM item_pedido ORDER BY id_item_pedido ASC')
       .all() as ItemPedidoRow[]
-    const nomesPorPrato = buscarNomesPratosPorIds([...new Set(itens.map((i) => i.id_prato))])
-
     const porPedido = new Map<number, ItensDoPedido[]>()
-    for (const i of itens) {
-      const lista = porPedido.get(i.id_pedido) ?? []
-      lista.push(mapearItemPedido(i, nomesPorPrato.get(i.id_prato)))
-      porPedido.set(i.id_pedido, lista)
+    for (const { idPedido, item } of mapearItensPedido(itens)) {
+      const lista = porPedido.get(idPedido) ?? []
+      lista.push(item)
+      porPedido.set(idPedido, lista)
     }
 
     return pedidos.map((p) => mapearPedido(p, porPedido.get(p.id_pedido) ?? []))
@@ -193,13 +215,11 @@ export const QueryPedido = {
     const itens = db
       .prepare('SELECT * FROM item_pedido ORDER BY id_item_pedido ASC')
       .all() as ItemPedidoRow[]
-    const nomesPorPrato = buscarNomesPratosPorIds([...new Set(itens.map((i) => i.id_prato))])
-
     const porPedido = new Map<number, ItensDoPedido[]>()
-    for (const i of itens) {
-      const lista = porPedido.get(i.id_pedido) ?? []
-      lista.push(mapearItemPedido(i, nomesPorPrato.get(i.id_prato)))
-      porPedido.set(i.id_pedido, lista)
+    for (const { idPedido, item } of mapearItensPedido(itens)) {
+      const lista = porPedido.get(idPedido) ?? []
+      lista.push(item)
+      porPedido.set(idPedido, lista)
     }
 
     return pedidos.map((p) => mapearPedido(p, porPedido.get(p.id_pedido) ?? []))
@@ -209,38 +229,12 @@ export const QueryPedido = {
     if (!Number.isInteger(idPedido) || idPedido <= 0) {
       throw new Error('Identificador de pedido inválido.')
     }
-    if (!item || !Number.isFinite(item.quantidade) || item.quantidade <= 0) {
-      throw new Error('Quantidade do item deve ser maior que zero.')
-    }
-
+    const itemValidado = validarItem(item)
     const db = getDatabase()
-    const pedido = db
-      .prepare('SELECT status FROM pedido WHERE id_pedido = ?')
-      .get(idPedido) as { status: 'aberto' | 'fechado' } | undefined
-
-    // Bloqueia inserção/alteração de valor se o pedido já estiver fechado
-    if (!pedido || pedido.status !== 'aberto') {
-      throw new Error('Não é possível adicionar itens ou alterar valor de pedido fechado.')
-    }
-
-    const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
-    if (!prato) {
-      throw new Error(`Prato com ID ${item.pratoId} não encontrado no cardápio.`)
-    }
-
-    const subtotalItem = arredondarMoeda(item.quantidade * prato.preco)
-
-    // Insere o item e incrementa o valor do pedido aberto
-    db.prepare(
-      `INSERT INTO item_pedido (id_pedido, id_prato, quantidade, preco_unitario)
-       VALUES (?, ?, ?, ?)`
-    ).run(idPedido, prato.id, item.quantidade, prato.preco)
-
-    db.prepare(
-      `UPDATE pedido
-       SET valor = ROUND(valor + ?, 2)
-       WHERE id_pedido = ? AND status = 'aberto'`
-    ).run(subtotalItem, idPedido)
+    db.transaction(() => {
+      inserirLinhaPedido(idPedido, itemValidado)
+      sincronizarValorPedidoAberto(idPedido)
+    }).immediate()
   },
 
   criar(mesa: number, itens: ItemPedidoEntrada[]): PedidoModel | null {
@@ -251,7 +245,7 @@ export const QueryPedido = {
       throw new Error('O pedido deve conter ao menos um item.')
     }
 
-    const consolidados = consolidarItens(itens)
+    const consolidados = consolidarItensPedido(itens.map(validarItem))
     const db = getDatabase()
 
     const executar = db.transaction((): number => {
@@ -260,10 +254,8 @@ export const QueryPedido = {
         .run(mesa, new Date().toISOString())
       const idPedido = Number(resultado.lastInsertRowid)
 
-      // Cada item inserido incrementa o valor do pedido aberto
-      for (const [pratoId, quantidade] of consolidados.entries()) {
-        QueryPedido.inserirItemDoPedido(idPedido, { pratoId, quantidade })
-      }
+      for (const item of consolidados) inserirLinhaPedido(idPedido, item)
+      sincronizarValorPedidoAberto(idPedido)
 
       return idPedido
     })
@@ -278,7 +270,7 @@ export const QueryPedido = {
       throw new Error('O pedido deve conter ao menos um item.')
     }
 
-    const consolidados = consolidarItens(itens)
+    const consolidados = consolidarItensPedido(itens.map(validarItem))
     const db = getDatabase()
 
     const executar = db.transaction((): boolean => {
@@ -288,31 +280,17 @@ export const QueryPedido = {
       // Pedido fechado não pode ser alterado nem ter seu valor recalculado
       if (!row || row.status !== 'aberto') return false
 
-      const antigos = new Map(
-        QueryPedido.buscarItensDoPedido(idPedido).map((i): [number, ItensDoPedido] => [
-          i.pratoId,
-          i
-        ])
+      const precosAnteriores = new Map(
+        QueryPedido.buscarItensDoPedido(idPedido)
+          .filter((item) => item.pratoId !== null)
+          .map((item) => [item.pratoId, item.precoUnitario])
       )
 
       db.prepare('DELETE FROM item_pedido WHERE id_pedido = ?').run(idPedido)
 
-      const stmt = db.prepare(
-        `INSERT INTO item_pedido (id_pedido, id_prato, quantidade, preco_unitario)
-         VALUES (?, ?, ?, ?)`
-      )
-
-      for (const [pratoId, quantidade] of consolidados.entries()) {
-        const antigo = antigos.get(pratoId)
-        if (antigo) {
-          stmt.run(idPedido, pratoId, quantidade, antigo.precoUnitario)
-        } else {
-          const prato = QueryCardapio.buscarPratoPorId(pratoId)
-          if (!prato) {
-            throw new Error(`Prato com ID ${pratoId} não encontrado no cardápio.`)
-          }
-          stmt.run(idPedido, pratoId, quantidade, prato.preco)
-        }
+      for (const item of consolidados) {
+        const precoAnterior = item.pratoId == null ? undefined : precosAnteriores.get(item.pratoId)
+        inserirLinhaPedido(idPedido, item, precoAnterior)
       }
 
       // Atualiza o valor do pedido aberto após a alteração dos itens
@@ -352,6 +330,7 @@ export const QueryPedido = {
       const rotuloPorItemEstoque = new Map<number, string>()
 
       for (const item of itensDoPedido) {
+        if (item.pratoId === null) continue
         const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
         if (!prato) {
           throw new Error(`Prato com ID ${item.pratoId} não encontrado no cardápio.`)

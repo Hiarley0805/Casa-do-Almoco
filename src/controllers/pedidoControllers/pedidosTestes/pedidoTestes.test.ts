@@ -88,6 +88,54 @@ describe('US6 - Controlador de Pedido', () => {
     pratoRefriId = seeded.pratoRefriId
   })
 
+  it('migra item_pedido preservando linhas, chaves, sequência, índices e triggers', () => {
+    const db = getDatabase()
+    const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 2 }])
+    const idPedido = obterIdPedido(pedido)
+    db.exec(`
+      DROP TABLE item_pedido;
+      CREATE TABLE item_pedido (
+        id_item_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_pedido INTEGER NOT NULL REFERENCES pedido(id_pedido) ON DELETE CASCADE,
+        id_prato INTEGER NOT NULL REFERENCES cardapio_pratos(id),
+        quantidade REAL NOT NULL CHECK(quantidade > 0),
+        preco_unitario REAL NOT NULL,
+        UNIQUE (id_pedido, id_prato)
+      );
+      CREATE INDEX idx_teste_item_prato ON item_pedido(id_prato);
+      CREATE TRIGGER trg_teste_item_quantidade BEFORE UPDATE OF quantidade ON item_pedido
+      WHEN NEW.quantidade > 1000
+      BEGIN
+        SELECT RAISE(ABORT, 'Quantidade acima do limite de teste.');
+      END;
+    `)
+    db.prepare('INSERT INTO item_pedido VALUES (?, ?, ?, ?, ?)').run(112, idPedido, pratoRefriId, 2, 8)
+    db.prepare('UPDATE sqlite_sequence SET seq = 200 WHERE name = ?').run('item_pedido')
+
+    try {
+      initDatabase()
+      expect(db.pragma('foreign_keys', { simple: true })).toBe(1)
+      expect(db.pragma('foreign_key_check')).toEqual([])
+      expect(ControladorDePedido.buscarPorId(idPedido)?.itens).toEqual([
+        { id: 112, pratoId: pratoRefriId, nome: 'Refrigerante', quantidade: 2, precoUnitario: 8, subTotal: 16 }
+      ])
+      expect(db.pragma('index_list(item_pedido)')).toContainEqual(
+        expect.objectContaining({ name: 'idx_teste_item_prato' })
+      )
+      expect(() => db.prepare('UPDATE item_pedido SET quantidade = 1001 WHERE id_item_pedido = 112').run())
+        .toThrow('Quantidade acima do limite de teste.')
+
+      const novo = ControladorDePedido.criarPedido(2, [
+        { pratoId: null, nome: 'Molho extra', quantidade: 1, precoUnitario: 2 }
+      ])
+      expect(novo.itens[0].id).toBeGreaterThan(200)
+      initDatabase()
+      expect(ControladorDePedido.buscarPorId(obterIdPedido(novo))).toEqual(novo)
+    } finally {
+      db.exec('DROP TRIGGER IF EXISTS trg_teste_item_quantidade; DROP INDEX IF EXISTS idx_teste_item_prato;')
+    }
+  })
+
   describe('Criação e validações iniciais', () => {
     it('cria pedido com status aberto, calcula valor e aparece na lista de abertos', () => {
       const pedido = ControladorDePedido.criarPedido(1, [
@@ -143,6 +191,36 @@ describe('US6 - Controlador de Pedido', () => {
       expect(pedido.valor).toBe(32)
     })
 
+    it('cria pedido com item avulso e calcula o valor total corretamente', () => {
+      const pedido = ControladorDePedido.criarPedido(2, [
+        { pratoId: null, nome: ' Porção extra de baião ', quantidade: 1, precoUnitario: 4.25 },
+        { nome: 'Porção extra de baião', quantidade: 2, precoUnitario: 4.25 },
+        { nome: 'Porção extra de baião', quantidade: 1, precoUnitario: 5 },
+        { nome: 'Cortesia', quantidade: 1, precoUnitario: 0 }
+      ])
+
+      expect(pedido.valor).toBe(17.75)
+      expect(pedido.itens).toEqual([
+        { id: expect.any(Number), pratoId: null, nome: 'Porção extra de baião', quantidade: 3, precoUnitario: 4.25, subTotal: 12.75 },
+        { id: expect.any(Number), pratoId: null, nome: 'Porção extra de baião', quantidade: 1, precoUnitario: 5, subTotal: 5 },
+        { id: expect.any(Number), pratoId: null, nome: 'Cortesia', quantidade: 1, precoUnitario: 0, subTotal: 0 }
+      ])
+      expect(new Set(pedido.itens.map((item) => item.id)).size).toBe(3)
+      expect(ControladorDePedido.listarAbertos()).toEqual([pedido])
+    })
+
+    it('rejeita avulso com nome curto, preço negativo ou não finito', () => {
+      expect(() => ControladorDePedido.criarPedido(2, [
+        { nome: '  ab  ', quantidade: 1, precoUnitario: 2 }
+      ])).toThrow('mais de 2 caracteres')
+      for (const precoUnitario of [-1, NaN, Infinity]) {
+        expect(() => ControladorDePedido.criarPedido(2, [
+          { nome: 'Molho extra', quantidade: 1, precoUnitario }
+        ])).toThrow('maior ou igual a zero')
+      }
+      expect(ControladorDePedido.listarAbertos()).toEqual([])
+    })
+
     it.each([0, -1, NaN])('rejeita quantidade inválida (%s)', (qtdInvalida) => {
       expect(() =>
         ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: qtdInvalida }])
@@ -157,6 +235,31 @@ describe('US6 - Controlador de Pedido', () => {
   })
 
   describe('Atualização de pedido aberto', () => {
+    it('atualiza pedido adicionando um item avulso a um pedido existente', () => {
+      const criado = ControladorDePedido.criarPedido(4, [{ pratoId: pratoRefriId, quantidade: 1 }])
+      const id = obterIdPedido(criado)
+      getDatabase().prepare('UPDATE cardapio_pratos SET preco = ? WHERE id = ?').run(10, pratoRefriId)
+
+      const atualizado = ControladorDePedido.atualizarPedido(id, [
+        { pratoId: pratoRefriId, quantidade: 2 },
+        { pratoId: null, nome: 'Porção extra de baião', quantidade: 3, precoUnitario: 5.5 }
+      ])
+
+      expect(atualizado.valor).toBe(32.5)
+      expect(atualizado.itens).toMatchObject([
+        { pratoId: pratoRefriId, quantidade: 2, precoUnitario: 8, subTotal: 16 },
+        { pratoId: null, nome: 'Porção extra de baião', quantidade: 3, precoUnitario: 5.5, subTotal: 16.5 }
+      ])
+      expect(ControladorDePedido.buscarPorId(id)).toEqual(atualizado)
+      expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+
+      const semAvulso = ControladorDePedido.atualizarPedido(id, [
+        { pratoId: pratoRefriId, quantidade: 2 }
+      ])
+      expect(semAvulso.itens).toHaveLength(1)
+      expect(semAvulso.valor).toBe(16)
+    })
+
     it('atualiza itens e recalcula o valor sem baixar estoque antes do fechamento', () => {
       const criado = ControladorDePedido.criarPedido(4, [
         { pratoId: pratoRefriId, quantidade: 1 }
@@ -213,6 +316,32 @@ describe('US6 - Controlador de Pedido', () => {
 
       expect(resultado.itensEmAlerta.map((i) => i.id)).toContain(refriId)
       expect(resultado.itensEmAlerta.map((i) => i.id)).not.toContain(carneId)
+    })
+
+    it('fecha pedido com item avulso sem dar baixa no estoque e sem quebrar', () => {
+      const pedido = ControladorDePedido.criarPedido(6, [
+        { pratoId: null, nome: 'Refrigerante Lata', quantidade: 0.5, precoUnitario: 2.01 },
+        { pratoId: null, nome: 'Molho extra', quantidade: 0.5, precoUnitario: 2.01 }
+      ])
+      const resultado = ControladorDePedido.fecharPedido(obterIdPedido(pedido), 1)
+
+      expect(resultado.pedido.status).toBe('fechado')
+      expect(resultado.pedido.valor).toBe(2.02)
+      expect(resultado.pedido.valor).toBe(pedido.valor)
+      expect(resultado.itensEmAlerta).toEqual([])
+      expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+      expect(ControladorDePedido.listarFechados()).toEqual([resultado.pedido])
+    })
+
+    it('dá baixa apenas nos pratos ao fechar um pedido misto', () => {
+      const pedido = ControladorDePedido.criarPedido(6, [
+        { pratoId: pratoRefriId, quantidade: 2 },
+        { nome: 'Refrigerante Lata', quantidade: 3, precoUnitario: 5 }
+      ])
+
+      const resultado = ControladorDePedido.fecharPedido(obterIdPedido(pedido), 1)
+      expect(resultado.pedido.valor).toBe(31)
+      expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(10)
     })
 
     it('bloqueia fechamento e não baixa estoque quando algum insumo é insuficiente', () => {

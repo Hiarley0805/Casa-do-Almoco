@@ -1,4 +1,7 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
+import type { ItemPedidoEntrada, ItensDoPedido } from '../models/Pedido'
+
+export type { ItemPedidoEntrada } from '../models/Pedido'
 
 export interface ItemData {
   id: number
@@ -90,18 +93,7 @@ export interface NovoPratoInput {
 
 export type StatusPedido = 'aberto' | 'fechado'
 
-export interface ItemPedidoData {
-  pratoId: number
-  nome: string
-  precoUnitario: number
-  quantidade: number
-  subTotal: number
-}
-
-export interface ItemPedidoEntrada {
-  pratoId: number
-  quantidade: number
-}
+export type ItemPedidoData = ItensDoPedido
 
 export interface PedidoData {
   id: number
