@@ -56,27 +56,35 @@ export const QueryUsuario = {
     return Boolean(existente)
   },
 
-  inserirUsuario(dados: {
-    nome: string
-    email: string
-    senhaHash: string
-    perfil: Perfil
-  }): UsuarioModel | null {
-    const resultado = getDatabase()
-      .prepare('INSERT INTO user (nome, email, senha, perfil) VALUES (?, ?, ?, ?)')
-      .run(dados.nome, dados.email, dados.senhaHash, dados.perfil)
+  inserirUsuario(
+    dados: { nome: string; email: string; senhaHash: string; perfil: Perfil },
+    somentePrimeiro = false
+  ): UsuarioModel | null {
+    const db = getDatabase()
+    return db.transaction(() => {
+      if (somentePrimeiro && this.contarUsuarios() > 0) {
+        throw new Error('O primeiro acesso já foi concluído.')
+      }
+      if (this.nomeEmUso(dados.nome)) throw new Error('Já existe um usuário com este nome.')
+      if (this.emailEmUso(dados.email)) throw new Error('Este e-mail (login) já está em uso.')
+      const resultado = db
+        .prepare('INSERT INTO user (nome, email, senha, perfil) VALUES (?, ?, ?, ?)')
+        .run(dados.nome, dados.email, dados.senhaHash, dados.perfil)
 
-    const criada = this.buscarLinhaPorId(Number(resultado.lastInsertRowid))
-    return criada ? paraModelo(criada) : null
+      return this.buscarPorId(Number(resultado.lastInsertRowid))
+    }).immediate()
   },
 
-  atualizarCredenciais(id: number, email: string, senhaHash: string): UsuarioModel | null {
-    getDatabase()
-      .prepare('UPDATE user SET email = ?, senha = ? WHERE id_user = ?')
-      .run(email, senhaHash, id)
-
-    const atualizada = this.buscarLinhaPorId(id)
-    return atualizada ? paraModelo(atualizada) : null
+  atualizarCredenciais(id: number, email?: string, senhaHash?: string): UsuarioModel | null {
+    const db = getDatabase()
+    return db.transaction(() => {
+      if (email !== undefined && this.emailEmUso(email, id)) {
+        throw new Error('Este e-mail (login) já está em uso.')
+      }
+      db.prepare('UPDATE user SET email = COALESCE(?, email), senha = COALESCE(?, senha) WHERE id_user = ?')
+        .run(email ?? null, senhaHash ?? null, id)
+      return this.buscarPorId(id)
+    }).immediate()
   },
 
   contarPorPerfil(perfil: Perfil): number {
@@ -87,8 +95,15 @@ export const QueryUsuario = {
   },
 
   removerUsuario(id: number): boolean {
-    const resultado = getDatabase().prepare('DELETE FROM user WHERE id_user = ?').run(id)
-    return resultado.changes > 0
+    const db = getDatabase()
+    return db.transaction(() => {
+      const usuario = this.buscarPorId(id)
+      if (!usuario) return false
+      if (usuario.perfil === 'Dono' && this.contarPorPerfil('Dono') <= 1) {
+        throw new Error('Não é possível remover o último usuário com perfil Dono.')
+      }
+      return db.prepare('DELETE FROM user WHERE id_user = ?').run(id).changes === 1
+    }).immediate()
   }
 }
 

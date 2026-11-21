@@ -12,7 +12,7 @@ const api: CustomApi = {
   removerPrato: (id: number): Promise<boolean> => ipcRenderer.invoke('cardapio:remover', id),
 
   listarItens: () => ipcRenderer.invoke('itens:listar'),
-  criarItem: (dados: unknown) => ipcRenderer.invoke('itens:criar', dados),
+  criarItem: (dados) => ipcRenderer.invoke('itens:criar', dados),
   atualizarQuantidade: (id: number, novaQtd: number) =>
     ipcRenderer.invoke('itens:atualizar-qtd', { id, novaQtd }),
   atualizarPreco: (id: number, novoPreco: number) =>
@@ -34,11 +34,11 @@ const api: CustomApi = {
   },
   listarUsuarios: () => ipcRenderer.invoke('usuarios:listar'),
   precisaPrimeiroAcesso: () => ipcRenderer.invoke('usuarios:primeiro-acesso'),
-  criarPrimeiroUsuario: (dados: unknown) => ipcRenderer.invoke('usuarios:criar-primeiro', dados),
-  criarUsuario: (dados: unknown) => ipcRenderer.invoke('usuarios:criar', dados),
+  criarPrimeiroUsuario: (dados) => ipcRenderer.invoke('usuarios:criar-primeiro', dados),
+  criarUsuario: (dados) => ipcRenderer.invoke('usuarios:criar', dados),
   autenticarUsuario: (email: string, senha: string) =>
     ipcRenderer.invoke('usuarios:autenticar', { email, senha }),
-  atualizarCredenciais: (id: number, dados: unknown) =>
+  atualizarCredenciais: (id, dados) =>
     ipcRenderer.invoke('usuarios:atualizar-credenciais', { id, dados }),
   removerUsuario: (id: number) => ipcRenderer.invoke('usuarios:remover', id),
   listarPedidosAbertos: () => ipcRenderer.invoke('pedidos:listar-abertos'),

@@ -232,6 +232,13 @@ describe('US3 - Regra Adicional (Autenticação)', () => {
     )
   })
 
+  it('rejeita autenticação quando o hash armazenado está corrompido', () => {
+    const { id } = ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
+    getDatabase().prepare('UPDATE user SET senha = ? WHERE id_user = ?').run('scrypt$inválido$inválido', id)
+    expect(() => ControladorDeUsuario.autenticar(dono.email, dono.senha))
+      .toThrow('E-mail ou senha inválidos')
+  })
+
   it('atualizar só o e-mail mantém a senha antiga', () => {
     const { id } = ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
     ControladorDeUsuario.atualizarCredenciais(id, { email: 'novo@empresa.com', senha: '' })

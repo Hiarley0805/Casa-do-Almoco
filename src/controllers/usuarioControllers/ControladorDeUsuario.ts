@@ -30,8 +30,9 @@ function hashSenha(senha: string): string {
 }
 
 function conferirSenha(senha: string, armazenada: string): boolean {
-  const [esquema, saltHex, hashHex] = armazenada.split('$')
-  if (esquema !== 'scrypt' || !saltHex || !hashHex) return false
+  const [esquema, saltHex, hashHex, ...excedente] = armazenada.split('$')
+  if (esquema !== 'scrypt' || excedente.length ||
+      !/^[\da-f]{32}$/i.test(saltHex) || !/^[\da-f]{128}$/i.test(hashHex)) return false
   const esperado = Buffer.from(hashHex, 'hex')
   const calculado = scryptSync(senha, Buffer.from(saltHex, 'hex'), esperado.length)
   return timingSafeEqual(esperado, calculado)
@@ -55,19 +56,7 @@ function validarSenha(senha: string): void {
   }
 }
 
-function verificarEmailLivre(email: string, ignorarId?: number): void {
-  if (QueryUsuario.emailEmUso(email, ignorarId)) {
-    throw new Error('Este e-mail (login) já está em uso.')
-  }
-}
-
-function verificarNomeLivre(nome: string): void {
-  if (QueryUsuario.nomeEmUso(nome)) {
-    throw new Error('Já existe um usuário com este nome.')
-  }
-}
-
-function criarUsuario(dados: NovoUsuarioInput): UsuarioModel {
+function criarUsuario(dados: NovoUsuarioInput, somentePrimeiro = false): UsuarioModel {
   const nome = txt(dados?.nome).trim()
   const email = normalizarEmail(txt(dados?.email))
   const senha = txt(dados?.senha)
@@ -78,15 +67,12 @@ function criarUsuario(dados: NovoUsuarioInput): UsuarioModel {
   validarSenha(senha)
   if (!PERFIS.includes(perfil)) throw new Error('Perfil inválido.')
 
-  verificarNomeLivre(nome)
-  verificarEmailLivre(email)
-
   const criada = QueryUsuario.inserirUsuario({
     nome,
     email,
     senhaHash: hashSenha(senha),
     perfil
-  })
+  }, somentePrimeiro)
   if (!criada) throw new Error('Falha ao criar o usuário.')
   return criada
 }
@@ -104,7 +90,7 @@ export const ControladorDeUsuario = {
     if (QueryUsuario.contarUsuarios() > 0) {
       throw new Error('O primeiro acesso já foi concluído.')
     }
-    return criarUsuario({ ...dados, perfil: 'Dono' })
+    return criarUsuario({ ...dados, perfil: 'Dono' }, true)
   },
 
   criarUsuario,
@@ -119,16 +105,18 @@ export const ControladorDeUsuario = {
   },
 
   atualizarCredenciais(id: number, dados: AtualizarCredenciaisDTO): UsuarioModel {
-    const linha = QueryUsuario.buscarLinhaPorId(id)
-    if (!linha) throw new Error('Usuário não encontrado.')
+    if ((dados?.email !== undefined && typeof dados.email !== 'string') ||
+        (dados?.senha !== undefined && typeof dados.senha !== 'string')) {
+      throw new Error('Informe e-mail e senha como texto.')
+    }
+    if (!QueryUsuario.buscarPorId(id)) throw new Error('Usuário não encontrado.')
 
-    const novoEmail = dados?.email ? normalizarEmail(txt(dados.email)) : linha.email
-    validarEmail(novoEmail)
-    verificarEmailLivre(novoEmail, id)
+    const novoEmail = dados?.email ? normalizarEmail(dados.email) : undefined
+    if (novoEmail !== undefined) validarEmail(novoEmail)
 
     const novaSenha = txt(dados?.senha)
     if (novaSenha) validarSenha(novaSenha)
-    const senhaFinal = novaSenha ? hashSenha(novaSenha) : linha.senha
+    const senhaFinal = novaSenha ? hashSenha(novaSenha) : undefined
 
     const atualizada = QueryUsuario.atualizarCredenciais(id, novoEmail, senhaFinal)
     if (!atualizada) throw new Error('Usuário não encontrado.')
@@ -136,13 +124,6 @@ export const ControladorDeUsuario = {
   },
 
   removerUsuario(id: number): boolean {
-    const usuario = QueryUsuario.buscarPorId(id)
-    if (!usuario) throw new Error('Usuário não encontrado.')
-
-    if (usuario.perfil === 'Dono' && QueryUsuario.contarPorPerfil('Dono') <= 1) {
-      throw new Error('Não é possível remover o último usuário com perfil Dono.')
-    }
-
     const removido = QueryUsuario.removerUsuario(id)
     if (!removido) throw new Error('Usuário não encontrado.')
     return true

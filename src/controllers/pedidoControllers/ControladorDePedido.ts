@@ -141,7 +141,9 @@ export const ControladorDePedido = {
         ? Number.isInteger(responsavelFechamento) && responsavelFechamento > 0
           ? String(responsavelFechamento)
           : ''
-        : (responsavelFechamento ?? '').trim()
+        : typeof responsavelFechamento === 'string'
+          ? responsavelFechamento.trim()
+          : ''
 
     if (!usuario) {
       throw new Error('Usuário inválido para fechar o pedido.')

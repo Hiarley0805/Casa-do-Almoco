@@ -8,6 +8,10 @@ import { ControladorDePedido } from '../controllers/pedidoControllers/Controlado
 import { ControladorDeUsuario } from '../controllers/usuarioControllers/ControladorDeUsuario'
 import { ControladorDeCardapio } from '../controllers/cardapioControllers/ControladorDeCardapio'
 import type { NovoPratoInput } from '../models/Prato'
+import type { NovoItemDTO } from '../models/Item'
+import type { ItemPedidoEntrada } from '../models/Pedido'
+import type { NovoUsuarioInput, PrimeiroUsuarioInput } from '../models/Usuario'
+import { idIpc, registroIpc, textoIpc } from './validacaoIpc'
 import { startServer, stopServer } from '../server/server'
 
 function createWindow(): void {
@@ -71,33 +75,32 @@ app.whenReady().then(async () => {
     return ControladorDeItem.listarItens()
   })
 
-  ipcMain.handle('itens:criar', (_, dados) => {
-    return ControladorDeItem.criarItem(dados)
+  ipcMain.handle('itens:criar', (_, dados: unknown) =>
+    ControladorDeItem.criarItem(registroIpc(dados) as unknown as NovoItemDTO)
+  )
+
+  ipcMain.handle('itens:atualizar-qtd', (_, dados: unknown) => {
+    const { id, novaQtd } = registroIpc(dados)
+    return ControladorDeItem.atualizarQuantidade(idIpc(id), novaQtd as number)
   })
 
-  ipcMain.handle('itens:atualizar-qtd', (_, { id, novaQtd }) => {
-    return ControladorDeItem.atualizarQuantidade(id, novaQtd)
+  ipcMain.handle('itens:atualizar-preco', (_, dados: unknown) => {
+    const { id, novoPreco } = registroIpc(dados)
+    return ControladorDeItem.atualizarPreco(idIpc(id), novoPreco as number)
   })
 
-  ipcMain.handle('itens:atualizar-preco', (_, { id, novoPreco }) => {
-    return ControladorDeItem.atualizarPreco(id, novoPreco)
+  ipcMain.handle('itens:entrada', (_, dados: unknown) => {
+    const { id, quantidade } = registroIpc(dados)
+    return ControladorDeItem.registrarEntrada(idIpc(id), quantidade as number)
   })
 
-  ipcMain.handle('itens:entrada', (_, { id, quantidade }: { id: number; quantidade: number }) => {
-  return ControladorDeItem.registrarEntrada(id, quantidade)
+  ipcMain.handle('itens:saida', (_, dados: unknown) => {
+    const { id, quantidade } = registroIpc(dados)
+    return ControladorDeItem.registrarSaida(idIpc(id), quantidade as number)
   })
 
-  ipcMain.handle('itens:saida', (_, { id, quantidade }: { id: number; quantidade: number }) => {
-    return ControladorDeItem.registrarSaida(id, quantidade)
-  })
-
-  ipcMain.handle('itens:remover', (_, id) => {
-    return ControladorDeItem.removerItem(id)
-  })
-
-  ipcMain.handle('itens:buscar-id', (_, id) => {
-    return ControladorDeItem.buscarPorId(id)
-  })
+  ipcMain.handle('itens:remover', (_, id: unknown) => ControladorDeItem.removerItem(idIpc(id)))
+  ipcMain.handle('itens:buscar-id', (_, id: unknown) => ControladorDeItem.buscarPorId(idIpc(id)))
 
   ipcMain.handle('itens:notificacoes', () => {
     return ControladorDeItem.listarNotificacoes()
@@ -109,59 +112,80 @@ app.whenReady().then(async () => {
 
   ControladorDeItem.aoNotificar((notificacao, notificacoes) => {
     for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) {
+      if (win.isDestroyed() || win.webContents.isDestroyed()) continue
+      try {
         win.webContents.send('itens:notificacao', {
           notificacao,
           notificacoes
         })
+      } catch (error) {
+        console.warn('Não foi possível entregar a notificação de estoque à janela.', error)
       }
     }
   })
 
-    // IPC Handlers para usuários
+  // IPC Handlers para usuários
   ipcMain.handle('usuarios:listar', () => ControladorDeUsuario.listarUsuarios())
   ipcMain.handle('usuarios:primeiro-acesso', () => ControladorDeUsuario.precisaPrimeiroAcesso())
-  ipcMain.handle('usuarios:criar-primeiro', (_, dados) =>
-    ControladorDeUsuario.criarPrimeiroUsuario(dados)
+  ipcMain.handle('usuarios:criar-primeiro', (_, dados: unknown) =>
+    ControladorDeUsuario.criarPrimeiroUsuario(registroIpc(dados) as unknown as PrimeiroUsuarioInput)
   )
-  ipcMain.handle('usuarios:criar', (_, dados) => ControladorDeUsuario.criarUsuario(dados))
-  ipcMain.handle('usuarios:autenticar', (_, { email, senha }) =>
-    ControladorDeUsuario.autenticar(email, senha)
+  ipcMain.handle('usuarios:criar', (_, dados: unknown) =>
+    ControladorDeUsuario.criarUsuario(registroIpc(dados) as unknown as NovoUsuarioInput)
   )
-  ipcMain.handle('usuarios:atualizar-credenciais', (_, { id, dados }) =>
-    ControladorDeUsuario.atualizarCredenciais(id, dados)
-  )
-  ipcMain.handle('usuarios:remover', (_, id) => ControladorDeUsuario.removerUsuario(id))
+  ipcMain.handle('usuarios:autenticar', (_, entrada: unknown) => {
+    const { email, senha } = registroIpc(entrada)
+    return ControladorDeUsuario.autenticar(textoIpc(email, 'O e-mail'), textoIpc(senha, 'A senha'))
+  })
+  ipcMain.handle('usuarios:atualizar-credenciais', (_, entrada: unknown) => {
+    const { id, dados } = registroIpc(entrada)
+    const { email, senha } = registroIpc(dados)
+    return ControladorDeUsuario.atualizarCredenciais(idIpc(id), {
+      email: email === undefined ? undefined : textoIpc(email, 'O e-mail'),
+      senha: senha === undefined ? undefined : textoIpc(senha, 'A senha')
+    })
+  })
+  ipcMain.handle('usuarios:remover', (_, id: unknown) => ControladorDeUsuario.removerUsuario(idIpc(id)))
 
   ipcMain.handle('pedidos:listar-abertos', () => ControladorDePedido.listarAbertos())
   ipcMain.handle('pedidos:listar-fechados', () => ControladorDePedido.listarFechados())
-  ipcMain.handle('pedidos:buscar-id', (_, id) => ControladorDePedido.buscarPorId(id))
-  ipcMain.handle('pedidos:buscar-aberto-mesa', (_, mesa) =>
-    ControladorDePedido.buscarAbertoPorMesa(mesa)
+  ipcMain.handle('pedidos:buscar-id', (_, id: unknown) => ControladorDePedido.buscarPorId(idIpc(id)))
+  ipcMain.handle('pedidos:buscar-aberto-mesa', (_, mesa: unknown) =>
+    ControladorDePedido.buscarAbertoPorMesa(idIpc(mesa, 'Número da mesa'))
   )
-  ipcMain.handle('pedidos:criar', (_, { mesa, itens }) => ControladorDePedido.criarPedido(mesa, itens))
-  ipcMain.handle('pedidos:atualizar', (_, { idPedido, itens }) =>
-    ControladorDePedido.atualizarPedido(idPedido, itens)
-  )
-  ipcMain.handle('pedidos:fechar', (_, { idPedido, responsavelFechamento }) => {
-    const fechamento = ControladorDePedido.fecharPedido(idPedido, responsavelFechamento)
+  ipcMain.handle('pedidos:criar', (_, entrada: unknown) => {
+    const { mesa, itens } = registroIpc(entrada)
+    return ControladorDePedido.criarPedido(mesa as number, itens as ItemPedidoEntrada[])
+  })
+  ipcMain.handle('pedidos:atualizar', (_, entrada: unknown) => {
+    const { idPedido, itens } = registroIpc(entrada)
+    return ControladorDePedido.atualizarPedido(idIpc(idPedido), itens as ItemPedidoEntrada[])
+  })
+  ipcMain.handle('pedidos:fechar', (_, entrada: unknown) => {
+    const { idPedido, responsavelFechamento } = registroIpc(entrada)
+    const fechamento = ControladorDePedido.fecharPedido(
+      idIpc(idPedido),
+      responsavelFechamento as string | number
+    )
+    if (fechamento.itensEmAlerta.length === 0) ControladorDeItem.emitirNotificacao(null)
     for (const item of fechamento.itensEmAlerta) ControladorDeItem.notificacao(item)
     return fechamento
   })
 
   ipcMain.handle('cardapio:listar', () => ControladorDeCardapio.listarPratos())
-
-  ipcMain.handle('cardapio:criar', (_event, payload: { dados: NovoPratoInput; usuarioId: number }) =>
-    ControladorDeCardapio.criarPrato(payload.dados, payload.usuarioId)
-  )
-
-  ipcMain.handle(
-    'cardapio:atualizar',
-    (_event, payload: { id: number; dados: NovoPratoInput; usuarioId: number }) =>
-      ControladorDeCardapio.atualizarPrato(payload.id, payload.dados, payload.usuarioId)
-  )
-
-  ipcMain.handle('cardapio:remover', (_event, id: number) => ControladorDeCardapio.removerPrato(id))
+  ipcMain.handle('cardapio:criar', (_, entrada: unknown) => {
+    const { dados, usuarioId } = registroIpc(entrada)
+    return ControladorDeCardapio.criarPrato(dados as NovoPratoInput, idIpc(usuarioId, 'Identificador de usuário'))
+  })
+  ipcMain.handle('cardapio:atualizar', (_, entrada: unknown) => {
+    const { id, dados, usuarioId } = registroIpc(entrada)
+    return ControladorDeCardapio.atualizarPrato(
+      idIpc(id),
+      dados as NovoPratoInput,
+      idIpc(usuarioId, 'Identificador de usuário')
+    )
+  })
+  ipcMain.handle('cardapio:remover', (_, id: unknown) => ControladorDeCardapio.removerPrato(idIpc(id)))
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
