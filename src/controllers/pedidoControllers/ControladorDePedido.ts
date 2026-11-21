@@ -1,4 +1,4 @@
-import { ItemModel } from '../../models/Item'
+import { ErroEstoque, type ItemModel } from '../../models/Item'
 import {
   consolidarItensPedido,
   normalizarItemAvulso,
@@ -6,22 +6,12 @@ import {
   type PedidoModel
 } from '../../models/Pedido'
 import { QueryCardapio } from '../../models/queryCardapio/queryCardapio'
-import { QueryItem } from '../../models/queryItems/queryItem'
+import { arredondarQtd, unidadeAceitaDecimal } from '../../models/Unidade'
 import { QueryPedido } from '../../models/queryPedido/queryPedido'
 
 export interface FechamentoPedido {
   pedido: PedidoModel
   itensEmAlerta: ItemModel[]
-}
-
-function arredondarQtd(valor: number, casas = 3): number {
-  const fator = Math.pow(10, casas)
-  return Math.round(valor * fator) / fator
-}
-
-// Categorias de insumo/componente que aceitam quantidade decimal no estoque
-function categoriaAceitaDecimal(categoria?: string): boolean {
-  return categoria === 'Carnes' || categoria === 'Vegetais'
 }
 
 function validarMesa(mesa: unknown): number {
@@ -67,7 +57,7 @@ function normalizarItens(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[] {
     const componentes = prato.componentes ?? []
     const permiteDecimal = componentes.some((c) => {
       const insumo = QueryCardapio.buscarInsumo(c)
-      return categoriaAceitaDecimal(insumo?.categoria)
+      return insumo !== null && unidadeAceitaDecimal(insumo.unidade)
     })
     if (!permiteDecimal && !Number.isInteger(qtd)) {
       throw new Error(`${prato.nome} não aceita quantidade decimal. Use um número inteiro.`)
@@ -163,61 +153,17 @@ export const ControladorDePedido = {
       throw new Error('O total do pedido deve ser maior que zero para registrar a receita.')
     }
 
-    // Valida disponibilidade com base na composição de cada prato no estoque
-    const consumoPorItem = new Map<number, { nome: string; necessario: number }>()
-    for (const item of pedido.itens) {
-      if (item.pratoId == null) continue
-      const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
-      if (!prato) {
-        throw new Error(`Prato "${item.nome}" não encontrado no cardápio.`)
-      }
-      const componentes = QueryCardapio.componentesParaBaixa(prato)
-      if (componentes.length === 0) {
-        throw new Error(`Prato "${prato.nome}" não possui composição de estoque definida.`)
-      }
-
-      for (const comp of componentes) {
-        const qtdNecessaria = arredondarQtd(comp.quantidade * item.quantidade)
-        const atual = consumoPorItem.get(comp.id)
-        consumoPorItem.set(comp.id, {
-          nome: comp.nome,
-          necessario: arredondarQtd((atual?.necessario ?? 0) + qtdNecessaria)
-        })
-      }
-    }
-
-    const semEstoque: string[] = []
-    for (const [itemId, info] of consumoPorItem.entries()) {
-      const insumo = QueryItem.buscarPorId(itemId)
-      const disponivel = insumo ? insumo.qtdAtual : 0
-      const nomeExibicao = insumo?.nome ?? info.nome
-      if (disponivel < info.necessario) {
-        semEstoque.push(
-          `${nomeExibicao} (necessário: ${info.necessario}, disponível: ${disponivel})`
-        )
-      }
-    }
-    if (semEstoque.length > 0) {
-      throw new Error(`Estoque insuficiente para: ${semEstoque.join('; ')}.`)
-    }
-
-    let fechado: PedidoModel | null
+    let fechamento: FechamentoPedido | null
     try {
-      fechado = QueryPedido.fechar(idPedido, usuario)
-    } catch {
+      fechamento = QueryPedido.fechar(idPedido, usuario)
+    } catch (error) {
+      if (error instanceof ErroEstoque) throw error
       throw new Error('Falha ao fechar o pedido. Nenhuma alteração foi aplicada.')
     }
-    if (!fechado) {
+    if (!fechamento) {
       throw new Error('Não foi possível fechar o pedido. Nenhuma alteração foi aplicada.')
     }
-
-    // Verifica alertas de quantidade mínima nos insumos consumidos pelo fechamento
-    const idsInsumosBaixados = Array.from(consumoPorItem.keys())
-    const itensEmAlerta = idsInsumosBaixados
-      .map((id) => QueryItem.buscarPorId(id))
-      .filter((insumo): insumo is ItemModel => insumo !== null && insumo.qtdAtual <= insumo.qtdMinima)
-
-    return { pedido: fechado, itensEmAlerta }
+    return fechamento
   }
 }
 

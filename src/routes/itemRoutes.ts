@@ -110,7 +110,7 @@ router.get('/:id', (req: Request, res: Response) => {
  *         description: Item já existente (duplicidade impedida)
  */
 router.post('/', (req: Request, res: Response) => {
-  const { nome, categoria, tipo, preco, qtd, qtdAtual, qtdMinima } = req.body
+  const { nome, categoria, tipo, unidade, preco, qtd, qtdAtual, qtdMinima } = req.body
 
   const cat = categoria || tipo
   if (!nome || !cat) {
@@ -125,6 +125,7 @@ router.post('/', (req: Request, res: Response) => {
     const item = ControladorDeItem.criarItem({
       nome: String(nome),
       categoria: String(cat),
+      unidade,
       preco: precoNum,
       qtdAtual: qtdAtualNum,
       qtdMinima: qtdMinNum

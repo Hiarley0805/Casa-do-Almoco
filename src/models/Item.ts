@@ -1,7 +1,12 @@
+import type { UnidadeEstoque } from './Unidade'
+
+export class ErroEstoque extends Error {}
+
 export interface ItemModel {
   id: number
   nome: string
   categoria: string
+  unidade: UnidadeEstoque
   tipo?: string
   preco: number
   qtdAtual: number
@@ -14,6 +19,7 @@ export interface ItemModel {
 export interface NovoItemDTO {
   nome: string
   categoria: string
+  unidade?: UnidadeEstoque
   preco: number
   qtdMinima: number
   qtdAtual?: number

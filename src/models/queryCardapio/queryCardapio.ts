@@ -1,4 +1,6 @@
 import { getDatabase } from '../../main/database'
+import { ErroEstoque } from '../Item'
+import { converterQuantidade, type UnidadeEstoque } from '../Unidade'
 import {
   normalizarNomeCardapio,
   type AtorAuditoria,
@@ -64,6 +66,42 @@ function mapearPrato(row: PratoRow, componentes: ComponentePratoModel[]): PratoM
   }
 }
 
+function inserirComponentes(
+  pratoId: number,
+  componentes: PratoPersistir['componentes'],
+  precosLegados?: ReadonlyMap<string, number>
+): void {
+  const inserir = getDatabase().prepare(
+    `INSERT INTO cardapio_componentes
+       (prato_id, item_id, nome, nome_normalizado, quantidade, unidade, preco)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  )
+  for (const componente of componentes) {
+    const { itemId, nome, nomeNormalizado, quantidade, unidade, preco } = componente
+    let custo = preco ?? precosLegados?.get(nomeNormalizado) ?? 0
+    if (itemId !== undefined) {
+      const insumo = QueryItem.buscarPorId(itemId)
+      if (!insumo) throw new Error(`O ingrediente "${nome}" não foi encontrado no estoque.`)
+      quantidadeEmEstoque(componente, insumo.unidade)
+      custo = insumo.preco
+    }
+    inserir.run(pratoId, itemId ?? null, nome, nomeNormalizado, quantidade, unidade, custo)
+  }
+}
+
+function quantidadeEmEstoque(
+  componente: Pick<ComponentePratoModel, 'quantidade' | 'unidade' | 'nome'>,
+  unidadeEstoque: UnidadeEstoque
+): number {
+  const quantidade = converterQuantidade(componente.quantidade, componente.unidade, unidadeEstoque)
+  if (quantidade === null) {
+    throw new ErroEstoque(
+      `A unidade "${componente.unidade}" de "${componente.nome}" é incompatível com a unidade do estoque ("${unidadeEstoque}").`
+    )
+  }
+  return quantidade
+}
+
 export const QueryCardapio = {
   buscarInsumo(componente: ComponentePratoModel) {
     if (componente.itemId !== undefined) return QueryItem.buscarPorId(componente.itemId)
@@ -79,21 +117,11 @@ export const QueryCardapio = {
     return prato.componentes.map((componente) => {
       const insumo = QueryCardapio.buscarInsumo(componente)
       if (!insumo) {
-        throw new Error(
+        throw new ErroEstoque(
           `O componente "${componente.nome}" de "${prato.nome}" precisa corresponder a um único item de estoque.`
         )
       }
-      const estoqueEmKg = insumo.categoria === 'Carnes' || insumo.categoria === 'Vegetais'
-      const { quantidade, unidade } = componente
-      const dados = { id: insumo.id, nome: insumo.nome, quantidade }
-      // Componentes migrados já registravam a quantidade na unidade do estoque.
-      if (componente.itemId !== undefined) return dados
-      if (estoqueEmKg && unidade === 'g') return { ...dados, quantidade: quantidade / 1000 }
-      if (unidade === (estoqueEmKg ? 'kg' : 'unid.')) return dados
-
-      throw new Error(
-        `A unidade "${unidade}" de "${componente.nome}" é incompatível com a unidade do estoque.`
-      )
+      return { id: insumo.id, nome: insumo.nome, quantidade: quantidadeEmEstoque(componente, insumo.unidade) }
     })
   },
 
@@ -156,14 +184,7 @@ export const QueryCardapio = {
         .run(dados.nome, dados.nomeNormalizado, dados.preco, ator.id, ator.nome)
       const pratoId = Number(resultado.lastInsertRowid)
 
-      const inserirComponente = db.prepare(
-        `INSERT INTO cardapio_componentes
-           (prato_id, nome, nome_normalizado, quantidade, unidade, preco)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      )
-      for (const c of dados.componentes) {
-        inserirComponente.run(pratoId, c.nome, c.nomeNormalizado, c.quantidade, c.unidade, c.preco)
-      }
+      inserirComponentes(pratoId, dados.componentes)
       return pratoId
     })
 
@@ -186,15 +207,12 @@ export const QueryCardapio = {
         .run(dados.nome, dados.nomeNormalizado, dados.preco, ator.id, ator.nome, id)
       if (resultado.changes === 0) return false
 
+      const legados = db.prepare(
+        'SELECT nome, preco FROM cardapio_componentes WHERE prato_id = ? AND item_id IS NULL'
+      ).all(id) as Pick<ComponenteRow, 'nome' | 'preco'>[]
+      const precosLegados = new Map(legados.map(({ nome, preco }) => [normalizarNomeCardapio(nome), preco]))
       db.prepare('DELETE FROM cardapio_componentes WHERE prato_id = ?').run(id)
-      const inserirComponente = db.prepare(
-        `INSERT INTO cardapio_componentes
-           (prato_id, nome, nome_normalizado, quantidade, unidade, preco)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      )
-      for (const c of dados.componentes) {
-        inserirComponente.run(id, c.nome, c.nomeNormalizado, c.quantidade, c.unidade, c.preco)
-      }
+      inserirComponentes(id, dados.componentes, precosLegados)
       return true
     })
 

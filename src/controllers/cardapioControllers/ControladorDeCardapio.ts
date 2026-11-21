@@ -85,9 +85,13 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
     if (!(UNIDADES_PERMITIDAS as readonly string[]).includes(c.unidade)) {
       throw new Error(`A unidade do componente "${nomeComp}" é inválida.`)
     }
+    if (c.itemId !== undefined && (!Number.isSafeInteger(c.itemId) || c.itemId <= 0)) {
+      throw new Error(`O ingrediente "${nomeComp}" não foi encontrado no estoque.`)
+    }
 
-    const precoComp = c.preco === undefined ? 0 : c.preco
-    if (typeof precoComp !== 'number' || !Number.isFinite(precoComp) || precoComp < 0) {
+    const precoComp = c.itemId === undefined ? c.preco : undefined
+    if (precoComp !== undefined &&
+        (typeof precoComp !== 'number' || !Number.isFinite(precoComp) || precoComp < 0)) {
       throw new Error(`O preço do componente "${nomeComp}" é inválido.`)
     }
 
@@ -98,11 +102,12 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
     vistos.add(chave)
 
     componentes.push({
+      itemId: c.itemId,
       nome: nomeComp,
       nomeNormalizado: chave,
       quantidade: c.quantidade,
       unidade: c.unidade,
-      preco: arredondar2(precoComp)
+      preco: precoComp === undefined ? undefined : arredondar2(precoComp)
     })
   }
 
@@ -174,6 +179,13 @@ export const ControladorDeCardapio = {
     if (!QueryCardapio.buscarPratoPorId(pratoId)) {
       throw new Error('Prato não encontrado.')
     }
-    return QueryCardapio.removerPrato(pratoId)
+    try {
+      return QueryCardapio.removerPrato(pratoId)
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
+        throw new Error('Não é possível remover o prato, pois está em uso em um pedido aberto ou no histórico.')
+      }
+      throw error
+    }
   }
 }

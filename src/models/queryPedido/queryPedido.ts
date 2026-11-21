@@ -1,4 +1,6 @@
 import { getDatabase } from '../../main/database'
+import { ErroEstoque, type ItemModel } from '../Item'
+import { arredondarQtd, unidadeAceitaDecimal } from '../Unidade'
 import {
   arredondarMoedaPedido,
   consolidarItensPedido,
@@ -37,11 +39,6 @@ function paraIsoUtc(valor: string | null): string | null {
   if (!valor) return null
   if (valor.includes('T')) return valor.endsWith('Z') ? valor : `${valor}Z`
   return `${valor.replace(' ', 'T')}Z`
-}
-
-function arredondarQtd(valor: number, casas = 3): number {
-  const fator = Math.pow(10, casas)
-  return Math.round(valor * fator) / fator
 }
 
 function mapearItemPedido(row: ItemPedidoRow, nomePrato?: string): ItensDoPedido {
@@ -305,7 +302,10 @@ export const QueryPedido = {
     return QueryPedido.buscarPorId(idPedido)
   },
 
-  fechar(idPedido: number, responsavelFechamento: string): PedidoModel | null {
+  fechar(
+    idPedido: number,
+    responsavelFechamento: string
+  ): { pedido: PedidoModel; itensEmAlerta: ItemModel[] } | null {
     if (!Number.isInteger(idPedido) || idPedido <= 0) return null
     const usuario = responsavelFechamento?.trim()
     if (!usuario) {
@@ -314,73 +314,71 @@ export const QueryPedido = {
 
     const db = getDatabase()
 
-    const executar = db.transaction((): boolean => {
+    const executar = db.transaction((): ItemModel[] | null => {
       const pedidoAtual = db
-        .prepare('SELECT id_pedido, status FROM pedido WHERE id_pedido = ?')
-        .get(idPedido) as { id_pedido: number; status: string } | undefined
-
-      if (!pedidoAtual || pedidoAtual.status !== 'aberto') {
-        return false
-      }
+        .prepare('SELECT status FROM pedido WHERE id_pedido = ?')
+        .get(idPedido) as { status: string } | undefined
+      if (pedidoAtual?.status !== 'aberto') return null
 
       const itensDoPedido = QueryPedido.buscarItensDoPedido(idPedido)
       if (!itensDoPedido.length) {
-        throw new Error('Não é possível fechar um pedido sem itens.')
+        throw new ErroEstoque('Não é possível fechar um pedido sem itens.')
       }
 
-      const consumoPorItemEstoque = new Map<number, number>()
-      const rotuloPorItemEstoque = new Map<number, string>()
-
+      const consumo = new Map<number, number>()
       for (const item of itensDoPedido) {
         if (item.pratoId === null) continue
         const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
         if (!prato) {
-          throw new Error(`Prato com ID ${item.pratoId} não encontrado no cardápio.`)
+          throw new ErroEstoque(`Prato "${item.nome}" não encontrado no cardápio.`)
         }
         const componentes = QueryCardapio.componentesParaBaixa(prato)
-
         if (!componentes.length) {
-          throw new Error(`Prato "${prato.nome}" não possui composição de estoque definida.`)
+          throw new ErroEstoque(`Prato "${prato.nome}" não possui composição de estoque definida.`)
         }
 
-        for (const comp of componentes) {
-          const qtdNecessaria = arredondarQtd(comp.quantidade * item.quantidade)
-          const acumulado = consumoPorItemEstoque.get(comp.id) ?? 0
-          consumoPorItemEstoque.set(comp.id, arredondarQtd(acumulado + qtdNecessaria))
-          rotuloPorItemEstoque.set(comp.id, comp.nome)
+        for (const componente of componentes) {
+          const quantidade = componente.quantidade * item.quantidade
+          consumo.set(componente.id, (consumo.get(componente.id) ?? 0) + quantidade)
         }
       }
 
       const insuficientes: string[] = []
-      const baixasPlanejadas: Array<{ id: number; novaQtd: number }> = []
+      const baixas: Array<{ id: number; novaQtd: number }> = []
 
-      for (const [itemEstoqueId, qtdConsumida] of consumoPorItemEstoque.entries()) {
-        const registro = QueryItem.buscarPorId(itemEstoqueId)
-        const nomeExibicao =
-          registro?.nome ?? rotuloPorItemEstoque.get(itemEstoqueId) ?? `Item #${itemEstoqueId}`
+      for (const [id, quantidade] of consumo) {
+        const insumo = QueryItem.buscarPorId(id)
+        if (!insumo) throw new ErroEstoque(`Insumo #${id} não encontrado no estoque.`)
 
-        if (!registro) {
-          throw new Error(`Item de estoque com ID ${itemEstoqueId} não encontrado para baixa.`)
+        const qtdConsumida = arredondarQtd(quantidade)
+        if (!Number.isFinite(qtdConsumida) || qtdConsumida <= 0) {
+          throw new ErroEstoque(
+            `A quantidade de "${insumo.nome}" não pode ser registrada em ${insumo.unidade} com três casas decimais.`
+          )
+        }
+        if (!unidadeAceitaDecimal(insumo.unidade) && !Number.isInteger(qtdConsumida)) {
+          throw new ErroEstoque(`O consumo de "${insumo.nome}" deve ser inteiro em ${insumo.unidade}.`)
         }
 
-        if (registro.qtdAtual < qtdConsumida) {
+        const novaQtd = arredondarQtd(insumo.qtdAtual - qtdConsumida)
+        if (novaQtd < 0) {
           insuficientes.push(
-            `${nomeExibicao} (disponível: ${registro.qtdAtual}, necessário: ${qtdConsumida})`
+            `${insumo.nome} (necessário: ${qtdConsumida}, disponível: ${insumo.qtdAtual} ${insumo.unidade})`
           )
         } else {
-          baixasPlanejadas.push({
-            id: itemEstoqueId,
-            novaQtd: arredondarQtd(registro.qtdAtual - qtdConsumida)
-          })
+          baixas.push({ id, novaQtd })
         }
       }
 
       if (insuficientes.length > 0) {
-        throw new Error(`Estoque insuficiente para: ${insuficientes.join(', ')}`)
+        throw new ErroEstoque(`Estoque insuficiente para: ${insuficientes.join('; ')}.`)
       }
 
-      for (const baixa of baixasPlanejadas) {
-        QueryItem.atualizarQuantidade(baixa.id, baixa.novaQtd)
+      const itensEmAlerta: ItemModel[] = []
+      for (const baixa of baixas) {
+        const atualizado = QueryItem.atualizarQuantidade(baixa.id, baixa.novaQtd)
+        if (!atualizado) throw new Error(`Não foi possível atualizar o estoque do insumo #${baixa.id}.`)
+        if (atualizado.qtdAtual <= atualizado.qtdMinima) itensEmAlerta.push(atualizado)
       }
 
       // Garante que o valor final está consolidado antes de fechar, sem alterar o valor após fechar
@@ -397,11 +395,13 @@ export const QueryPedido = {
       if (resultado.changes !== 1) throw new Error('Não foi possível atualizar o status do pedido.')
 
       QueryFinanceiro.registrarReceita(idPedido, valorTotal, `Fechamento do pedido #${idPedido}`)
-      return true
+      return itensEmAlerta
     })
 
-    if (!executar.immediate()) return null
-    return QueryPedido.buscarPorId(idPedido)
+    const itensEmAlerta = executar.immediate()
+    if (itensEmAlerta === null) return null
+    const pedido = QueryPedido.buscarPorId(idPedido)
+    return pedido && { pedido, itensEmAlerta }
   }
 }
 

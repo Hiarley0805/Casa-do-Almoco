@@ -1,10 +1,20 @@
 import { getDatabase } from '../../main/database'
 import { ItemModel, NovoItemDTO } from '../Item'
+import { normalizarNomeCardapio } from '../Prato'
+import {
+  arredondarQtd,
+  unidadeAceitaDecimal,
+  unidadeLegada,
+  unidadesCompativeis,
+  validarPrecisaoQtd,
+  type UnidadeEstoque
+} from '../Unidade'
 
 export interface ItemDbRow {
   id: number
   nome: string
   categoria: string
+  unidade: UnidadeEstoque
   preco: number
   qtd_atual: number
   qtd_minima: number
@@ -18,6 +28,7 @@ export function mapRowToItem(row: ItemDbRow | undefined | null): ItemModel | nul
     id: row.id,
     nome: row.nome,
     categoria: row.categoria,
+    unidade: row.unidade,
     tipo: row.categoria, // alias de compatibilidade com versões antigas
     preco: Number(row.preco),
     qtdAtual: Number(row.qtd_atual),
@@ -26,6 +37,22 @@ export function mapRowToItem(row: ItemDbRow | undefined | null): ItemModel | nul
     criadoEm: row.criado_em,
     atualizadoEm: row.atualizado_em
   }
+}
+
+function unidadesDosComponentes(item: ItemModel): string[] {
+  const componentes = getDatabase().prepare(
+    'SELECT item_id, nome, unidade FROM cardapio_componentes WHERE item_id = ? OR item_id IS NULL'
+  ).all(item.id) as { item_id: number | null; nome: string; unidade: string }[]
+  const nome = normalizarNomeCardapio(item.nome)
+  return componentes
+    .filter((componente) => componente.item_id !== null || normalizarNomeCardapio(componente.nome) === nome)
+    .map((componente) => componente.unidade)
+}
+
+function salvarQuantidade(id: number, novaQtd: number): ItemModel | null {
+  const db = getDatabase()
+  const resultado = db.prepare('UPDATE itens SET qtd_atual = ? WHERE id = ?').run(novaQtd, id)
+  return resultado.changes === 1 ? QueryItem.buscarPorId(id) : null
 }
 
 export const QueryItem = {
@@ -106,21 +133,37 @@ export const QueryItem = {
   },
 
   inserirItem(dados: NovoItemDTO): ItemModel | null {
-    const { nome, categoria, preco, qtdMinima, qtdAtual = 0 } = dados
+    const { nome, categoria, unidade = unidadeLegada(categoria.trim()), preco, qtdMinima, qtdAtual = 0 } = dados
     const db = getDatabase()
     const stmt = db.prepare(`
-      INSERT INTO itens (nome, categoria, preco, qtd_atual, qtd_minima)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO itens (nome, categoria, unidade, preco, qtd_atual, qtd_minima)
+      VALUES (?, ?, ?, ?, ?, ?)
     `)
 
-    const result = stmt.run(nome.trim(), categoria.trim(), preco || 0, qtdAtual || 0, qtdMinima)
+    const result = stmt.run(nome.trim(), categoria.trim(), unidade, preco || 0, qtdAtual || 0, qtdMinima)
     return this.buscarPorId(Number(result.lastInsertRowid))
   },
 
   atualizarQuantidade(id: number, novaQtd: number): ItemModel | null {
-    const db = getDatabase()
-    db.prepare('UPDATE itens SET qtd_atual = ? WHERE id = ?').run(novaQtd, id)
-    return this.buscarPorId(id)
+    return getDatabase().transaction(() => {
+      const item = this.buscarPorId(id)
+      if (!item) return null
+      validarPrecisaoQtd(novaQtd, item.unidade)
+      return salvarQuantidade(id, arredondarQtd(novaQtd))
+    }).immediate()
+  },
+
+  movimentarQuantidade(id: number, variacao: number): ItemModel | null {
+    return getDatabase().transaction(() => {
+      const item = this.buscarPorId(id)
+      if (!item) return null
+      validarPrecisaoQtd(variacao, item.unidade)
+      const movimento = Math.sign(variacao) * arredondarQtd(Math.abs(variacao))
+      const total = arredondarQtd(item.qtdAtual + movimento)
+      if (!Number.isFinite(total)) throw new Error('A quantidade total do item é muito grande.')
+      if (total < 0) throw new Error('Quantidade insuficiente em estoque.')
+      return salvarQuantidade(id, total)
+    }).immediate()
   },
 
   atualizarPreco(id: number, novoPreco: number): ItemModel | null {
@@ -129,10 +172,39 @@ export const QueryItem = {
     return this.buscarPorId(id)
   },
 
+  atualizarUnidade(id: number, unidade: UnidadeEstoque): ItemModel | null {
+    const db = getDatabase()
+    return db.transaction(() => {
+      const item = this.buscarPorId(id)
+      if (!item || item.unidade === unidade) return item
+      if (!unidadeAceitaDecimal(unidade) && ![item.qtdAtual, item.qtdMinima].every(Number.isInteger)) {
+        throw new Error('A unidade escolhida exige quantidades de estoque inteiras.')
+      }
+      const compativeis: readonly string[] = unidadesCompativeis(unidade)
+      if (unidadesDosComponentes(item).some((medida) => !compativeis.includes(medida))) {
+        throw new Error('Não é possível alterar a unidade. Há componentes no cardápio com medidas incompatíveis.')
+      }
+
+      db.prepare('UPDATE itens SET unidade = ? WHERE id = ?').run(unidade, id)
+      return this.buscarPorId(id)
+    }).immediate()
+  },
+
   removerItem(id: number): boolean {
     const db = getDatabase()
-    const result = db.prepare('DELETE FROM itens WHERE id = ?').run(id)
-    return result.changes > 0
+    return db.transaction(() => {
+      const item = this.buscarPorId(id)
+      if (!item) return false
+      if (unidadesDosComponentes(item).length > 0) {
+        throw new Error('Não é possível remover o item, pois está em uso no cardápio.')
+      }
+      if (item.qtdAtual > 0) {
+        throw new Error(
+          'Não é possível remover um item com estoque. Registre a saída de toda a quantidade antes de remover.'
+        )
+      }
+      return db.prepare('DELETE FROM itens WHERE id = ?').run(id).changes > 0
+    }).immediate()
   }
 }
 

@@ -9,13 +9,15 @@ vi.mock('../../../main/database', async () => {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       nome TEXT NOT NULL,
       categoria TEXT NOT NULL,
+      unidade TEXT NOT NULL DEFAULT 'unid.',
       preco REAL NOT NULL DEFAULT 0 CHECK(preco >= 0),
       qtd_atual REAL NOT NULL DEFAULT 0 CHECK(qtd_atual >= 0),
       qtd_minima REAL NOT NULL CHECK(qtd_minima > 0),
       criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
       atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(nome, categoria)
-    )
+    );
+    CREATE TABLE cardapio_componentes (item_id INTEGER, nome TEXT NOT NULL, unidade TEXT NOT NULL);
   `)
 
   return { getDatabase: () => db, initDatabase: () => db }
@@ -114,6 +116,22 @@ describe('US1 - Cadastro de itens no estoque', () => {
 })
 
 describe('US2 - Movimentação de estoque', () => {
+  it('arredonda cadastro, entradas, saídas e ajustes conforme a unidade do estoque', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Óleo',
+      categoria: 'Alimentos Não Perecíveis',
+      unidade: 'L',
+      preco: 8,
+      qtdAtual: 0.1 + 0.2,
+      qtdMinima: 0.05
+    })
+
+    expect(item.qtdAtual).toBe(0.3)
+    expect(ControladorDeItem.registrarSaida(item.id, 0.25).qtdAtual).toBe(0.05)
+    expect(ControladorDeItem.registrarEntrada(item.id, 0.1).qtdAtual).toBe(0.15)
+    expect(ControladorDeItem.atualizarQuantidade(item.id, 0.1 + 0.2).qtdAtual).toBe(0.3)
+  })
+
   let id: number
 
   beforeEach(() => {

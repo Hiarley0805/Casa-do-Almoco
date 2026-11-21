@@ -17,6 +17,7 @@ const api: CustomApi = {
     ipcRenderer.invoke('itens:atualizar-qtd', { id, novaQtd }),
   atualizarPreco: (id: number, novoPreco: number) =>
     ipcRenderer.invoke('itens:atualizar-preco', { id, novoPreco }),
+  atualizarUnidade: (id, unidade) => ipcRenderer.invoke('itens:atualizar-unidade', { id, unidade }),
   removerItem: (id: number) => ipcRenderer.invoke('itens:remover', id),
   buscarItemPorId: (id: number) => ipcRenderer.invoke('itens:buscar-id', id),
   registrarEntrada: (id: number, quantidade: number) =>

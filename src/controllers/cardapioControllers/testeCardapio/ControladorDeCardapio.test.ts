@@ -29,9 +29,15 @@ vi.mock('../../../main/database', async () => {
       atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE itens (
+      id INTEGER PRIMARY KEY, nome TEXT, categoria TEXT, unidade TEXT, preco REAL,
+      qtd_atual REAL, qtd_minima REAL, criado_em TEXT, atualizado_em TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS cardapio_componentes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       prato_id INTEGER NOT NULL REFERENCES cardapio_pratos(id) ON DELETE CASCADE,
+      item_id INTEGER REFERENCES itens(id),
       nome TEXT NOT NULL CHECK(length(trim(nome)) > 0),
       nome_normalizado TEXT NOT NULL,
       quantidade REAL NOT NULL CHECK(quantidade > 0),
@@ -63,7 +69,7 @@ let beto: number
 
 
 beforeEach(() => {
-  db.exec('DELETE FROM cardapio_componentes; DELETE FROM cardapio_pratos; DELETE FROM user')
+  db.exec('DELETE FROM cardapio_componentes; DELETE FROM cardapio_pratos; DELETE FROM itens; DELETE FROM user')
   const inserirUsuario = db.prepare(
     "INSERT INTO user (nome, email, senha, perfil) VALUES (?, ?, ?, ?)"
   )
@@ -72,6 +78,31 @@ beforeEach(() => {
 })
 
 describe('ControladorDeCardapio', () => {
+  it('grava o custo do estoque para ingrediente vinculado sem exigir preço manual', () => {
+    db.exec("INSERT INTO itens (id, nome, unidade, preco) VALUES (1, 'Feijão', 'kg', 12.5)")
+    const componente = { itemId: 1, nome: 'Feijão', quantidade: 200, unidade: 'g' }
+    const criado = ControladorDeCardapio.criarPrato({ ...base, componentes: [componente] }, ana)
+    expect(criado.componentes[0]).toMatchObject({ itemId: 1, preco: 12.5 })
+    expect(criado.preco).toBe(base.preco)
+
+    db.prepare('UPDATE itens SET preco = ? WHERE id = 1').run(0)
+    expect(ControladorDeCardapio.buscarPorId(criado.id)?.componentes[0].preco).toBe(12.5)
+    const editado = ControladorDeCardapio.atualizarPrato(criado.id, {
+      ...base, componentes: [{ ...componente, preco: 999 }]
+    }, beto)
+    expect(editado.componentes[0].preco).toBe(0)
+  })
+
+  it('preserva o custo de um componente legado quando a edição não envia preço', () => {
+    const criado = ControladorDeCardapio.criarPrato({
+      ...base, componentes: [{ ...base.componentes[0], preco: 6.5 }]
+    }, ana)
+    const atualizado = ControladorDeCardapio.atualizarPrato(criado.id, {
+      ...base, componentes: [{ nome: '  feijao ', quantidade: 300, unidade: 'g' }]
+    }, beto)
+    expect(atualizado.componentes[0]).toMatchObject({ quantidade: 300, preco: 6.5 })
+  })
+
   it('cria prato com componentes e grava criador', () => {
     const p = ControladorDeCardapio.criarPrato(base, ana)
     expect(p.criadoPorId).toBe(ana)

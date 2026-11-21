@@ -1,4 +1,7 @@
-export const UNIDADES_PERMITIDAS = ['kg', 'g', 'L', 'ml', 'unid.', 'colher', 'xícara'] as const;
+import { UNIDADES_ESTOQUE } from './Unidade'
+
+export const UNIDADES_PERMITIDAS = [...UNIDADES_ESTOQUE, 'colher', 'xícara'] as const
+export type UnidadeComponente = (typeof UNIDADES_PERMITIDAS)[number]
 
 export function normalizarNomeCardapio(texto: string): string {
   return texto
@@ -32,6 +35,7 @@ export interface PratoModel {
 }
 
 export interface ComponentePratoInput {
+  itemId?: number
   nome: string
   quantidade: number
   unidade: string
@@ -50,11 +54,12 @@ export interface PratoPersistir {
   nomeNormalizado: string
   preco: number
   componentes: Array<{
+    itemId?: number
     nome: string
     nomeNormalizado: string
     quantidade: number
     unidade: string
-    preco: number
+    preco?: number
   }>
 }
 

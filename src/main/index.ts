@@ -10,6 +10,7 @@ import { ControladorDeCardapio } from '../controllers/cardapioControllers/Contro
 import type { NovoPratoInput } from '../models/Prato'
 import type { NovoItemDTO } from '../models/Item'
 import type { ItemPedidoEntrada } from '../models/Pedido'
+import type { UnidadeEstoque } from '../models/Unidade'
 import type { NovoUsuarioInput, PrimeiroUsuarioInput } from '../models/Usuario'
 import { idIpc, registroIpc, textoIpc } from './validacaoIpc'
 import { startServer, stopServer } from '../server/server'
@@ -87,6 +88,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('itens:atualizar-preco', (_, dados: unknown) => {
     const { id, novoPreco } = registroIpc(dados)
     return ControladorDeItem.atualizarPreco(idIpc(id), novoPreco as number)
+  })
+
+  ipcMain.handle('itens:atualizar-unidade', (_, dados: unknown) => {
+    const { id, unidade } = registroIpc(dados)
+    return ControladorDeItem.atualizarUnidade(idIpc(id), unidade as UnidadeEstoque)
   })
 
   ipcMain.handle('itens:entrada', (_, dados: unknown) => {
