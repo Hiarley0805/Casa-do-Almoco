@@ -1,9 +1,13 @@
-import { useState, useEffect, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { UsuarioData } from '../../../preload/index.d';
 
 // Importação da imagem de fundo conforme sua especificação de pasta e nome
 import fotoRestaurante from '../assets/foto-restaurante.png';
 import CadastroUsuarioModal from '../components/CadastroUsuarioModal';
+import AvisoFalhaLeitura from '../components/AvisoFalhaLeitura';
+import { useLeituraIpc } from '../hooks/useLeituraIpc';
+
+const verificarPrimeiroAcesso = () => window.api.precisaPrimeiroAcesso();
 
 interface LoginProps {
   onLoginSucesso: (usuario: UsuarioData) => void;
@@ -19,17 +23,16 @@ export default function Login({ onLoginSucesso }: LoginProps) {
   );
   const [erro, setErro] = useState('');
   const [isPrimeiroAcessoAberto, setIsPrimeiroAcessoAberto] = useState(false);
-  const [precisaPrimeiroAcesso, setPrecisaPrimeiroAcesso] = useState(false);
-
-  useEffect(() => {
-    window.api.precisaPrimeiroAcesso()
-      .then(setPrecisaPrimeiroAcesso)
-      .catch(() => setPrecisaPrimeiroAcesso(false));
-  }, []);
+  const {
+    valor: precisaPrimeiroAcesso, aplicarValor: setPrecisaPrimeiroAcesso,
+    erro: erroPrimeiroAcesso, recarregar: recarregarPrimeiroAcesso
+  } = useLeituraIpc(verificarPrimeiroAcesso, false, 'Não foi possível verificar o primeiro acesso.');
+  const [entrando, setEntrando] = useState(false);
 
   // --- COMPORTAMENTO DO BOTÃO ENTRAR ---
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (entrando) return;
     setErro('');
 
     if (!email.trim() || !senha.trim()) {
@@ -37,6 +40,7 @@ export default function Login({ onLoginSucesso }: LoginProps) {
       return;
     }
 
+    setEntrando(true);
     try {
       const usuario = await window.api.autenticarUsuario(email.trim(), senha.trim());
 
@@ -51,6 +55,8 @@ export default function Login({ onLoginSucesso }: LoginProps) {
       const mensagem = err instanceof Error ? err.message : 'Erro ao autenticar.';
       const match = mensagem.match(/Error: (.+)$/);
       setErro((match ? match[1] : mensagem).toUpperCase());
+    } finally {
+      setEntrando(false);
     }
   };
 
@@ -250,6 +256,9 @@ export default function Login({ onLoginSucesso }: LoginProps) {
               <div className="h-6 w-full block"></div>
 
               {/* Botão de Primeiro Acesso */}
+              {erroPrimeiroAcesso && (
+                <AvisoFalhaLeitura mensagem={erroPrimeiroAcesso} onTentarNovamente={recarregarPrimeiroAcesso} />
+              )}
               {precisaPrimeiroAcesso && (
                 <button
                   type="button"
@@ -263,6 +272,7 @@ export default function Login({ onLoginSucesso }: LoginProps) {
               {/* Botão de Submissão Verde Padrão */}
               <button
                 type="submit"
+                disabled={entrando}
                 className="w-full bg-[#5b9e31] hover:bg-[#4a8527] text-white py-3 rounded-lg text-xs font-bold shadow-sm transition-colors cursor-pointer"
               >
                 Entrar no Sistema

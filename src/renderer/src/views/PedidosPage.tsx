@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import Pedidos from './Pedidos'
 import type { ItemPedido, Pedido, PratoCardapio } from './Pedidos'
 import type { DadosNovoPedido } from '../components/CadastroPedidoModal'
 import { useAuth } from '../contexts/AuthContext'
 import { usePratos } from '../hooks/usePratos'
-import { extrairMensagemErro } from '../utils/erroIpc'
+import { comPrazoDeLeitura } from '../utils/erroIpc'
+import { useLeituraIpc } from '../hooks/useLeituraIpc'
+import AvisoFalhaLeitura from '../components/AvisoFalhaLeitura'
 import type { ItemPedidoEntrada, PedidoData, PratoData } from '../../../preload/index.d'
 
 function paraPratoCardapio(p: PratoData): PratoCardapio {
@@ -23,13 +25,18 @@ function paraPratoCardapio(p: PratoData): PratoCardapio {
   }
 }
 
+function paraData(valor: Date | string | null | undefined): string | null {
+  if (valor instanceof Date) return Number.isNaN(valor.getTime()) ? null : valor.toISOString()
+  return valor ?? null
+}
+
 function paraPedido(dados: PedidoData): Pedido {
   return {
     id: dados.id,
     mesa: dados.mesa,
     status: dados.status,
-    criadoEm: dados.criadoEm instanceof Date ? dados.criadoEm.toISOString() : dados.criadoEm,
-    fechadoEm: dados.fechadoEm instanceof Date ? dados.fechadoEm.toISOString() : dados.fechadoEm,
+    criadoEm: paraData(dados.criadoEm) ?? '',
+    fechadoEm: paraData(dados.fechadoEm),
     fechadoPor: dados.fechadoPor ?? undefined,
     total: dados.valor,
     itens: dados.itens.map((item) => ({
@@ -55,39 +62,21 @@ function paraItensDeEntrada(itens: ItemPedido[]): ItemPedidoEntrada[] {
   })
 }
 
+async function listarPedidos(): Promise<Pedido[]> {
+  const [abertos, fechados] = await Promise.all([
+    window.api.listarPedidosAbertos(), window.api.listarPedidosFechados()
+  ])
+  return [...abertos, ...fechados].map(paraPedido)
+}
+
 export default function PedidosPage(): React.JSX.Element {
   const { usuario } = useAuth()
-  const { pratos, carregando, erro } = usePratos()
-  const [pedidos, setPedidos] = useState<Pedido[]>([])
-  const [carregandoPedidos, setCarregandoPedidos] = useState(true)
-  const [erroPedidos, setErroPedidos] = useState<string | null>(null)
+  const { pratos, carregando, erro, recarregar: recarregarPratos } = usePratos()
+  const {
+    valor: pedidos, aplicarValor: setPedidos, carregando: carregandoPedidos,
+    erro: erroPedidos, recarregar: recarregarPedidos
+  } = useLeituraIpc<Pedido[]>(listarPedidos, [], 'Não foi possível carregar os pedidos.')
   const [fechamento, setFechamento] = useState<{ id: number; alertas: string[] } | null>(null)
-  const requisicaoAtual = useRef(0)
-
-  const recarregarPedidos = useCallback(async () => {
-    const requisicao = ++requisicaoAtual.current
-    try {
-      const [abertos, fechados] = await Promise.all([
-        window.api.listarPedidosAbertos(),
-        window.api.listarPedidosFechados()
-      ])
-      if (requisicao !== requisicaoAtual.current) return
-      setPedidos([...abertos, ...fechados].map(paraPedido))
-      setErroPedidos(null)
-    } catch (erro) {
-      if (requisicao !== requisicaoAtual.current) return
-      setErroPedidos(extrairMensagemErro(erro, 'Não foi possível carregar os pedidos.'))
-    } finally {
-      if (requisicao === requisicaoAtual.current) setCarregandoPedidos(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void recarregarPedidos()
-    return () => {
-      requisicaoAtual.current += 1
-    }
-  }, [recarregarPedidos])
 
   function aplicarPedido(dados: PedidoData): Pedido {
     const pedido = paraPedido(dados)
@@ -102,7 +91,7 @@ export default function PedidosPage(): React.JSX.Element {
   }
 
   async function buscarPedidoExistente(id: number): Promise<Pedido | null> {
-    const pedido = await window.api.buscarPedidoPorId(id)
+    const pedido = await comPrazoDeLeitura(() => window.api.buscarPedidoPorId(id))
     if (pedido?.status !== 'aberto') {
       void recarregarPedidos()
       return null
@@ -135,16 +124,8 @@ export default function PedidosPage(): React.JSX.Element {
 
   return (
     <div>
-      {erro && (
-        <div role="alert" className="mx-6 mt-4 rounded-md bg-red-100 px-4 py-2 text-sm text-red-700">
-          {erro}
-        </div>
-      )}
-      {erroPedidos && (
-        <div role="alert" className="mx-6 mt-4 rounded-md bg-red-100 px-4 py-2 text-sm text-red-700">
-          {erroPedidos}
-        </div>
-      )}
+      {erro && <AvisoFalhaLeitura mensagem={erro} onTentarNovamente={recarregarPratos} />}
+      {erroPedidos && <AvisoFalhaLeitura mensagem={erroPedidos} onTentarNovamente={recarregarPedidos} />}
       {fechamento && (
         <div role="status" className="mx-6 mt-4 rounded-md bg-green-50 px-4 py-2 text-sm text-green-800">
           <p>Pedido #{fechamento.id} fechado com sucesso.</p>

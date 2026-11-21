@@ -1,32 +1,24 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import CadastroUsuarioModal, { NovoUsuarioPayload } from '../components/CadastroUsuarioModal';
 import DetalhesUsuarioModal from '../components/DetalhesUsuarioModal';
 import { validarDuplicidade } from '../validators/validacaoUsuario';
 import type { UsuarioData } from '../../../preload/index.d';
 
+import AvisoFalhaLeitura from '../components/AvisoFalhaLeitura';
+import { useLeituraIpc } from '../hooks/useLeituraIpc';
+
+const listarUsuarios = () => window.api.listarUsuarios();
+
 export default function Usuarios() {
   // --- ESTADOS DA TELA ---
   const [pesquisa, setPesquisa] = useState('');
   const [perfilFiltro, setPerfilFiltro] = useState('Todos os perfis');
-  const [usuarios, setUsuarios] = useState<UsuarioData[]>([]);
+  const { valor: usuarios, carregando, erro: erroLista, recarregar: carregarUsuarios } =
+    useLeituraIpc<UsuarioData[]>(listarUsuarios, [], 'Não foi possível carregar os usuários.');
   
   // Estados reativos para controle de abertura e foco dos Modais
   const [isCadastroAberto, setIsCadastroAberto] = useState(false);
   const [usuarioSelecionado, setUsuarioSelecionado] = useState<UsuarioData | null>(null);
-
-  // Carrega a listagem do banco via IPC ou Fallback Local flexível para os testes
-  const carregarUsuarios = useCallback(async () => {
-    try {
-      const dados = await window.api.listarUsuarios();
-      setUsuarios(dados);
-    } catch (err) {
-      console.error('Erro ao carregar usuários:', err);
-    }
-  }, []);
-
-  useEffect(() => {
-    carregarUsuarios();
-  }, [carregarUsuarios]);
 
   // --- LÓGICA DE PERSISTÊNCIA TOTALMENTE DESTRANCADA PARA TESTES ---
   const handleCadastrarUsuario = async (dadosNovoUsuario: NovoUsuarioPayload): Promise<string | null> => {
@@ -112,8 +104,11 @@ export default function Usuarios() {
     }
   }, [paginaAtual, totalPaginas]);
 
+  if (carregando) return <p role="status" className="p-8 text-gray-600">Carregando usuários…</p>;
+
   return (
     <div className="p-8 w-full min-h-screen bg-gray-50 select-none relative overflow-y-auto">
+      {erroLista && <AvisoFalhaLeitura mensagem={erroLista} onTentarNovamente={carregarUsuarios} />}
       
       {/* TÍTULO DA TELA (Isolado no topo para não haver corte) */}
       <div className="mb-4">
