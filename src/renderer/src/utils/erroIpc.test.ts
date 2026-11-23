@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { comPrazoDeLeitura, PrazoDeLeituraIpc } from './erroIpc'
+import { comPrazoDeLeitura, extrairMensagemErro, PrazoDeLeituraIpc } from './erroIpc'
 
 it('libera a leitura que não responde e remove o timer ao concluir uma leitura normal', async () => {
   vi.useFakeTimers()
@@ -14,4 +14,10 @@ it('libera a leitura que não responde e remove o timer ao concluir uma leitura 
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('preserva a orientação de prato duplicado na mensagem exibida pelo Cardápio', () => {
+  const mensagem = 'Já existe um prato com este nome. Edite o prato existente.'
+  const erro = new Error(`Error invoking remote method 'cardapio:criar': Error: ${mensagem}`)
+  expect(extrairMensagemErro(erro, 'Não foi possível cadastrar o prato.')).toBe(mensagem)
 })

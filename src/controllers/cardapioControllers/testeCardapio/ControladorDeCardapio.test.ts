@@ -130,7 +130,7 @@ describe('ControladorDeCardapio', () => {
   it('rejeita nome duplicado ignorando caixa, acento e espaços', () => {
     ControladorDeCardapio.criarPrato({ ...base, nome: 'Feijão' }, ana)
     expect(() => ControladorDeCardapio.criarPrato({ ...base, nome: '  FEIJAO ' }, ana)).toThrow(
-      'Já existe um prato com este nome.'
+      new Error('Já existe um prato com este nome. Edite o prato existente.')
     )
   })
 
@@ -157,7 +157,7 @@ describe('ControladorDeCardapio', () => {
     ).toThrow('inválida')
     expect(() =>
       ControladorDeCardapio.criarPrato({ ...base, componentes: [c, { ...c, nome: ' feijao ' }] }, ana)
-    ).toThrow('duplicado')
+    ).toThrow(new Error('O componente "feijao" já foi adicionado ao prato. Ajuste a quantidade do componente existente.'))
   })
 
   it('rejeita ator inexistente', () => {
@@ -176,7 +176,7 @@ describe('ControladorDeCardapio', () => {
     ControladorDeCardapio.criarPrato({ ...base, nome: 'A' }, ana)
     const b = ControladorDeCardapio.criarPrato({ ...base, nome: 'B' }, ana)
     expect(() => ControladorDeCardapio.atualizarPrato(b.id, { ...base, nome: 'a' }, ana)).toThrow(
-      'Já existe um prato com este nome.'
+      new Error('Já existe um prato com este nome. Edite o prato existente.')
     )
     expect(() => ControladorDeCardapio.atualizarPrato(b.id, { ...base, nome: 'B' }, ana)).not.toThrow()
   })

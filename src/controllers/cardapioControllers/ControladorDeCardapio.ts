@@ -2,6 +2,7 @@ import { QueryCardapio } from '../../models/queryCardapio/queryCardapio'
 import { QueryUsuario } from '../../models/queryUser/queryUsuario'
 import {
   UNIDADES_PERMITIDAS,
+  mensagemComponenteDuplicado,
   normalizarNomeCardapio,
   type AtorAuditoria,
   type NovoPratoInput,
@@ -10,6 +11,7 @@ import {
 } from '../../models/Prato'
 
 const NOME_MAX = 100
+const MENSAGEM_PRATO_DUPLICADO = 'Já existe um prato com este nome. Edite o prato existente.'
 
 /** Nome para exibição: trim + colapsa espaços, preservando caixa e acentos. */
 function limparNome(texto: unknown): string {
@@ -97,7 +99,7 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
 
     const chave = normalizarNomeCardapio(nomeComp)
     if (vistos.has(chave)) {
-      throw new Error(`O componente "${nomeComp}" está duplicado neste prato.`)
+      throw new Error(mensagemComponenteDuplicado(nomeComp))
     }
     vistos.add(chave)
 
@@ -123,7 +125,7 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
 function traduzirErroUnico(error: unknown): never {
   const codigo = (error as { code?: string } | null)?.code
   if (codigo === 'SQLITE_CONSTRAINT_UNIQUE') {
-    throw new Error('Já existe um prato com este nome.')
+    throw new Error(MENSAGEM_PRATO_DUPLICADO)
   }
   throw error
 }
@@ -142,7 +144,7 @@ export const ControladorDeCardapio = {
     const prato = validarEMontar(dados)
 
     if (QueryCardapio.nomeEmUso(prato.nomeNormalizado)) {
-      throw new Error('Já existe um prato com este nome.')
+      throw new Error(MENSAGEM_PRATO_DUPLICADO)
     }
 
     try {
@@ -162,7 +164,7 @@ export const ControladorDeCardapio = {
 
     const prato = validarEMontar(dados)
     if (QueryCardapio.nomeEmUso(prato.nomeNormalizado, pratoId)) {
-      throw new Error('Já existe um prato com este nome.')
+      throw new Error(MENSAGEM_PRATO_DUPLICADO)
     }
 
     try {

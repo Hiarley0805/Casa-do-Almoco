@@ -19,6 +19,12 @@ describe('componentes nos modais do Cardápio', () => {
     expect(() => validarComponentes([{ ...novo, quantidade: '0' }], true)).toThrow('maior que zero')
   })
 
+  it('orienta a ajustar a quantidade quando o componente já está no formulário', () => {
+    const ingrediente = { itemId: 1, nome: 'Feijão', quantidade: '1', unidade: 'kg' } as const
+    expect(() => validarComponentes([ingrediente, { ...ingrediente, quantidade: '2' }]))
+      .toThrow(new Error('O componente "Feijão" já foi adicionado ao prato. Ajuste a quantidade do componente existente.'))
+  })
+
   it('edita a quantidade de um ingrediente legado sem reenviar o custo cadastrado', () => {
     const [componente] = validarComponentes([
       { id: '42', nome: 'Feijão', quantidade: '1,25', unidade: 'kg', preco: 12.5 }

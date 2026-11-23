@@ -12,6 +12,10 @@ export function normalizarNomeCardapio(texto: string): string {
     .replace(/[\u0300-\u036f]/g, '')
 }
 
+export function mensagemComponenteDuplicado(nome: string): string {
+  return `O componente "${nome}" já foi adicionado ao prato. Ajuste a quantidade do componente existente.`
+}
+
 export interface ComponentePratoModel {
   id: number
   nome: string

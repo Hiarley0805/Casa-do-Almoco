@@ -1,4 +1,4 @@
-import { normalizarNomeCardapio, UNIDADES_PERMITIDAS, type UnidadeComponente } from '../../../models/Prato'
+import { mensagemComponenteDuplicado, normalizarNomeCardapio, UNIDADES_PERMITIDAS, type UnidadeComponente } from '../../../models/Prato'
 import { unidadesCompativeis } from '../../../models/Unidade'
 import type { ItemData } from '../../../preload/index.d'
 import type { ComponentePrato } from '../views/Cardapio'
@@ -42,7 +42,7 @@ export function validarComponentes(
       throw new Error('Selecione um ingrediente do estoque para cada novo componente.')
     }
     const chave = normalizarNomeCardapio(nomeLimpo)
-    if (nomes.has(chave)) throw new Error('Não é permitido repetir componentes no mesmo prato.')
+    if (nomes.has(chave)) throw new Error(mensagemComponenteDuplicado(nomeLimpo))
     nomes.add(chave)
     const qtd = parseDecimal(quantidade)
     if (!Number.isFinite(qtd) || qtd <= 0) {
