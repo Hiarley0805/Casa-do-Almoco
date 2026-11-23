@@ -32,6 +32,7 @@ export function useLeituraIpc<T>(ler: () => Promise<T>, inicial: T, mensagem: st
     requisicaoAtual.current += 1
     setValor(atualizar)
     setCarregando(false)
+    setErro(null)
   }, [])
 
   useEffect(() => {
