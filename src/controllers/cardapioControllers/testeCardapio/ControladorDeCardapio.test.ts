@@ -103,6 +103,21 @@ describe('ControladorDeCardapio', () => {
     expect(atualizado.componentes[0]).toMatchObject({ quantidade: 300, preco: 6.5 })
   })
 
+  it('grava zero quando a edição informa esse custo para um componente legado', () => {
+    const componente = { ...base.componentes[0], preco: 6.5 }
+    const criado = ControladorDeCardapio.criarPrato({ ...base, componentes: [componente] }, ana)
+    expect(criado.componentes[0].preco).toBe(6.5)
+
+    ControladorDeCardapio.atualizarPrato(criado.id, {
+      ...base, componentes: [{ ...componente, preco: 0 }]
+    }, beto)
+
+    const registro = db.prepare(
+      'SELECT preco FROM cardapio_componentes WHERE prato_id = ? AND nome = ? AND item_id IS NULL'
+    ).get(criado.id, componente.nome)
+    expect(registro).toEqual({ preco: 0 })
+  })
+
   it('cria prato com componentes e grava criador', () => {
     const p = ControladorDeCardapio.criarPrato(base, ana)
     expect(p.criadoPorId).toBe(ana)

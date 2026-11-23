@@ -52,7 +52,8 @@ function paraEntrada(prato: Prato): NovoPratoInput {
       itemId: c.itemId,
       nome: c.nome,
       quantidade: c.quantidade,
-      unidade: c.unidade
+      unidade: c.unidade,
+      preco: c.preco
     }))
   }
 }
