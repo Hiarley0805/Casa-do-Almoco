@@ -29,7 +29,9 @@ function hashSenha(senha: string): string {
   return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`
 }
 
-function conferirSenha(senha: string, armazenada: string): boolean {
+function conferirSenha(senha: string, armazenada: unknown): boolean {
+  if (typeof armazenada !== 'string' || armazenada.length === 0) return false
+
   const [esquema, saltHex, hashHex, ...excedente] = armazenada.split('$')
   if (esquema !== 'scrypt' || excedente.length ||
       !/^[\da-f]{32}$/i.test(saltHex) || !/^[\da-f]{128}$/i.test(hashHex)) return false

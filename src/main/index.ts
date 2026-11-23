@@ -7,12 +7,19 @@ import { ControladorDeItem } from '../controllers/itemControllers/ControladorDeI
 import { ControladorDePedido } from '../controllers/pedidoControllers/ControladorDePedido'
 import { ControladorDeUsuario } from '../controllers/usuarioControllers/ControladorDeUsuario'
 import { ControladorDeCardapio } from '../controllers/cardapioControllers/ControladorDeCardapio'
-import type { NovoPratoInput } from '../models/Prato'
-import type { NovoItemDTO } from '../models/Item'
-import type { ItemPedidoEntrada } from '../models/Pedido'
-import type { UnidadeEstoque } from '../models/Unidade'
-import type { NovoUsuarioInput, PrimeiroUsuarioInput } from '../models/Usuario'
-import { idIpc, registroIpc, textoIpc } from './validacaoIpc'
+import {
+  idIpc,
+  itensPedidoIpc,
+  novoItemIpc,
+  novoUsuarioIpc,
+  numeroIpc,
+  numeroPositivoIpc,
+  pratoIpc,
+  primeiroUsuarioIpc,
+  registroIpc,
+  textoIpc,
+  unidadeIpc
+} from './validacaoIpc'
 import { startServer, stopServer } from '../server/server'
 
 function createWindow(): void {
@@ -77,32 +84,32 @@ app.whenReady().then(async () => {
   })
 
   ipcMain.handle('itens:criar', (_, dados: unknown) =>
-    ControladorDeItem.criarItem(registroIpc(dados) as unknown as NovoItemDTO)
+    ControladorDeItem.criarItem(novoItemIpc(dados))
   )
 
   ipcMain.handle('itens:atualizar-qtd', (_, dados: unknown) => {
     const { id, novaQtd } = registroIpc(dados)
-    return ControladorDeItem.atualizarQuantidade(idIpc(id), novaQtd as number)
+    return ControladorDeItem.atualizarQuantidade(idIpc(id), numeroIpc(novaQtd, 'A quantidade'))
   })
 
   ipcMain.handle('itens:atualizar-preco', (_, dados: unknown) => {
     const { id, novoPreco } = registroIpc(dados)
-    return ControladorDeItem.atualizarPreco(idIpc(id), novoPreco as number)
+    return ControladorDeItem.atualizarPreco(idIpc(id), numeroIpc(novoPreco, 'O preço'))
   })
 
   ipcMain.handle('itens:atualizar-unidade', (_, dados: unknown) => {
     const { id, unidade } = registroIpc(dados)
-    return ControladorDeItem.atualizarUnidade(idIpc(id), unidade as UnidadeEstoque)
+    return ControladorDeItem.atualizarUnidade(idIpc(id), unidadeIpc(unidade))
   })
 
   ipcMain.handle('itens:entrada', (_, dados: unknown) => {
     const { id, quantidade } = registroIpc(dados)
-    return ControladorDeItem.registrarEntrada(idIpc(id), quantidade as number)
+    return ControladorDeItem.registrarEntrada(idIpc(id), numeroPositivoIpc(quantidade, 'A quantidade'))
   })
 
   ipcMain.handle('itens:saida', (_, dados: unknown) => {
     const { id, quantidade } = registroIpc(dados)
-    return ControladorDeItem.registrarSaida(idIpc(id), quantidade as number)
+    return ControladorDeItem.registrarSaida(idIpc(id), numeroPositivoIpc(quantidade, 'A quantidade'))
   })
 
   ipcMain.handle('itens:remover', (_, id: unknown) => ControladorDeItem.removerItem(idIpc(id)))
@@ -134,10 +141,10 @@ app.whenReady().then(async () => {
   ipcMain.handle('usuarios:listar', () => ControladorDeUsuario.listarUsuarios())
   ipcMain.handle('usuarios:primeiro-acesso', () => ControladorDeUsuario.precisaPrimeiroAcesso())
   ipcMain.handle('usuarios:criar-primeiro', (_, dados: unknown) =>
-    ControladorDeUsuario.criarPrimeiroUsuario(registroIpc(dados) as unknown as PrimeiroUsuarioInput)
+    ControladorDeUsuario.criarPrimeiroUsuario(primeiroUsuarioIpc(dados))
   )
   ipcMain.handle('usuarios:criar', (_, dados: unknown) =>
-    ControladorDeUsuario.criarUsuario(registroIpc(dados) as unknown as NovoUsuarioInput)
+    ControladorDeUsuario.criarUsuario(novoUsuarioIpc(dados))
   )
   ipcMain.handle('usuarios:autenticar', (_, entrada: unknown) => {
     const { email, senha } = registroIpc(entrada)
@@ -161,17 +168,19 @@ app.whenReady().then(async () => {
   )
   ipcMain.handle('pedidos:criar', (_, entrada: unknown) => {
     const { mesa, itens } = registroIpc(entrada)
-    return ControladorDePedido.criarPedido(mesa as number, itens as ItemPedidoEntrada[])
+    return ControladorDePedido.criarPedido(idIpc(mesa, 'Número da mesa'), itensPedidoIpc(itens))
   })
   ipcMain.handle('pedidos:atualizar', (_, entrada: unknown) => {
     const { idPedido, itens } = registroIpc(entrada)
-    return ControladorDePedido.atualizarPedido(idIpc(idPedido), itens as ItemPedidoEntrada[])
+    return ControladorDePedido.atualizarPedido(idIpc(idPedido), itensPedidoIpc(itens))
   })
   ipcMain.handle('pedidos:fechar', (_, entrada: unknown) => {
     const { idPedido, responsavelFechamento } = registroIpc(entrada)
     const fechamento = ControladorDePedido.fecharPedido(
       idIpc(idPedido),
-      responsavelFechamento as string | number
+      typeof responsavelFechamento === 'number'
+        ? idIpc(responsavelFechamento, 'Identificador do responsável')
+        : textoIpc(responsavelFechamento, 'O responsável')
     )
     if (fechamento.itensEmAlerta.length === 0) ControladorDeItem.emitirNotificacao(null)
     for (const item of fechamento.itensEmAlerta) ControladorDeItem.notificacao(item)
@@ -181,13 +190,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('cardapio:listar', () => ControladorDeCardapio.listarPratos())
   ipcMain.handle('cardapio:criar', (_, entrada: unknown) => {
     const { dados, usuarioId } = registroIpc(entrada)
-    return ControladorDeCardapio.criarPrato(dados as NovoPratoInput, idIpc(usuarioId, 'Identificador de usuário'))
+    return ControladorDeCardapio.criarPrato(pratoIpc(dados), idIpc(usuarioId, 'Identificador de usuário'))
   })
   ipcMain.handle('cardapio:atualizar', (_, entrada: unknown) => {
     const { id, dados, usuarioId } = registroIpc(entrada)
     return ControladorDeCardapio.atualizarPrato(
       idIpc(id),
-      dados as NovoPratoInput,
+      pratoIpc(dados),
       idIpc(usuarioId, 'Identificador de usuário')
     )
   })
