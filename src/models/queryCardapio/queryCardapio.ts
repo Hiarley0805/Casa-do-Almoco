@@ -89,7 +89,7 @@ function inserirComponentes(
   }
 }
 
-function quantidadeEmEstoque(
+export function quantidadeEmEstoque(
   componente: Pick<ComponentePratoModel, 'quantidade' | 'unidade' | 'nome'>,
   unidadeEstoque: UnidadeEstoque
 ): number {

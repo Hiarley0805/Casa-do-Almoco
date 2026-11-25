@@ -1,6 +1,6 @@
 import { getDatabase } from '../../main/database'
 import { ErroEstoque, type ItemModel } from '../Item'
-import { arredondarQtd, unidadeAceitaDecimal } from '../Unidade'
+import { arredondarQtd, unidadeAceitaDecimal, unidadeEstoqueValida } from '../Unidade'
 import {
   arredondarMoedaPedido,
   consolidarItensPedido,
@@ -9,7 +9,7 @@ import {
   type ItensDoPedido,
   type PedidoModel
 } from '../Pedido'
-import { QueryCardapio } from '../queryCardapio/queryCardapio'
+import { QueryCardapio, quantidadeEmEstoque } from '../queryCardapio/queryCardapio'
 import { QueryFinanceiro } from '../queryFinanceiro/queryFinanceiro'
 import { QueryItem } from '../queryItems/queryItem'
 
@@ -121,13 +121,38 @@ function validarItem(item: ItemPedidoEntrada): ItemPedidoEntrada {
   return item
 }
 
+function quantidadeParaBaixa(quantidade: number, insumo: Pick<ItemModel, 'nome' | 'unidade'>): number {
+  const consumo = arredondarQtd(quantidade)
+  if (!Number.isFinite(consumo) || consumo <= 0) {
+    throw new ErroEstoque(
+      `A quantidade de "${insumo.nome}" não pode ser registrada em ${insumo.unidade} com três casas decimais.`
+    )
+  }
+  if (!unidadeAceitaDecimal(insumo.unidade) && !Number.isInteger(consumo)) {
+    throw new ErroEstoque(`O consumo de "${insumo.nome}" deve ser inteiro em ${insumo.unidade}.`)
+  }
+  return consumo
+}
+
 function inserirLinhaPedido(idPedido: number, item: ItemPedidoEntrada, precoAnterior?: number): void {
   const avulso = item.pratoId == null
-  const preco = avulso
-    ? item.precoUnitario
-    : precoAnterior ?? QueryCardapio.buscarPratoPorId(item.pratoId)?.preco
-  if (preco === undefined) {
-    throw new Error(`Prato com ID ${item.pratoId} não encontrado no cardápio.`)
+  let preco = item.precoUnitario
+  if (!avulso) {
+    const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
+    if (!prato) throw new Error(`Prato com ID ${item.pratoId} não encontrado no cardápio.`)
+    for (const componente of prato.componentes) {
+      const insumo = QueryCardapio.buscarInsumo(componente)
+      if (insumo) {
+        const porPorcao = quantidadeEmEstoque(componente, insumo.unidade)
+        quantidadeParaBaixa(porPorcao * item.quantidade, insumo)
+      } else if (unidadeEstoqueValida(componente.unidade)) {
+        // Sem vínculo inequívoco, a receita ainda define a precisão na sua própria unidade.
+        quantidadeParaBaixa(componente.quantidade * item.quantidade, {
+          nome: componente.nome, unidade: componente.unidade
+        })
+      }
+    }
+    preco = precoAnterior ?? prato.preco
   }
   getDatabase().prepare(
     `INSERT INTO item_pedido (id_pedido, id_prato, nome_avulso, quantidade, preco_unitario)
@@ -357,16 +382,7 @@ export const QueryPedido = {
         const insumo = QueryItem.buscarPorId(id)
         if (!insumo) throw new ErroEstoque(`Insumo #${id} não encontrado no estoque.`)
 
-        const qtdConsumida = arredondarQtd(quantidade)
-        if (!Number.isFinite(qtdConsumida) || qtdConsumida <= 0) {
-          throw new ErroEstoque(
-            `A quantidade de "${insumo.nome}" não pode ser registrada em ${insumo.unidade} com três casas decimais.`
-          )
-        }
-        if (!unidadeAceitaDecimal(insumo.unidade) && !Number.isInteger(qtdConsumida)) {
-          throw new ErroEstoque(`O consumo de "${insumo.nome}" deve ser inteiro em ${insumo.unidade}.`)
-        }
-
+        const qtdConsumida = quantidadeParaBaixa(quantidade, insumo)
         const novaQtd = arredondarQtd(insumo.qtdAtual - qtdConsumida)
         if (novaQtd < 0) {
           insuficientes.push(

@@ -6,7 +6,7 @@ import {
   type PedidoModel
 } from '../../models/Pedido'
 import { QueryCardapio } from '../../models/queryCardapio/queryCardapio'
-import { arredondarQtd, unidadeAceitaDecimal } from '../../models/Unidade'
+import { arredondarQtd } from '../../models/Unidade'
 import { QueryPedido } from '../../models/queryPedido/queryPedido'
 
 export interface FechamentoPedido {
@@ -51,16 +51,6 @@ function normalizarItens(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[] {
 
     if (!Number.isFinite(qtd) || qtd <= 0) {
       throw new Error(`Informe uma quantidade válida para ${prato.nome} (maior que zero).`)
-    }
-
-    // Se o prato for vendido por unidade (sem componentes decimais), bloqueia quantidade fracionada
-    const componentes = prato.componentes ?? []
-    const permiteDecimal = componentes.some((c) => {
-      const insumo = QueryCardapio.buscarInsumo(c)
-      return insumo !== null && unidadeAceitaDecimal(insumo.unidade)
-    })
-    if (!permiteDecimal && !Number.isInteger(qtd)) {
-      throw new Error(`${prato.nome} não aceita quantidade decimal. Use um número inteiro.`)
     }
 
     return { pratoId: prato.id, quantidade: qtd }
