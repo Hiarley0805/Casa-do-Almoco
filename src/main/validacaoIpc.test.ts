@@ -110,6 +110,11 @@ describe('dados de pedidos', () => {
     expect(itensPedidoIpc(itens)).toEqual(itens)
   })
 
+  it('encaminha o ID e o nome curto do avulso vinculado para a consulta do cadastro', () => {
+    const item = { pratoId: null, itemId: 2, nome: 'Pó', quantidade: 0.125, precoUnitario: 10 }
+    expect(itensPedidoIpc([item])).toEqual([item])
+  })
+
   it.each([
     { itens: [], mensagem: 'lista não vazia' },
     { itens: [null], mensagem: 'Dados da operação inválidos' },

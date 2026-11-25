@@ -10,7 +10,8 @@ import { ControladorDeItem } from '../../itemControllers/ControladorDeItem'
 import { ControladorDeCardapio } from '../../cardapioControllers/ControladorDeCardapio'
 import { ControladorDeUsuario } from '../../usuarioControllers/ControladorDeUsuario'
 import { getDatabase, initDatabase } from '../../../main/database'
-import type { ComponentePratoInput } from '../../../models/Prato'
+import type { ComponentePratoInput, NovoPratoInput, PratoModel } from '../../../models/Prato'
+import type { ItemModel } from '../../../models/Item'
 
 const caminhoBanco = mkdtempSync(join(tmpdir(), 'casa-do-almoco-pedidos-'))
 
@@ -408,6 +409,102 @@ describe('US6 - Controlador de Pedido', () => {
         ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 1.5 }])
       ).toThrow('O consumo de "Refrigerante Lata" deve ser inteiro')
     })
+  })
+
+  describe('Precisão do consumo convertido', () => {
+    function cadastrarReceitaEmGramas(gramas: number): { insumo: ItemModel; entrada: NovoPratoInput; prato: PratoModel } {
+      const insumo = ControladorDeItem.criarItem({
+        nome: 'Farinha fina', categoria: 'Alimentos Não Perecíveis', unidade: 'kg',
+        preco: 10, qtdAtual: 1, qtdMinima: 0.1
+      })
+      const entrada = {
+        nome: 'Pequena porção', preco: 10,
+        componentes: [{ itemId: insumo.id, nome: insumo.nome, unidade: 'g', quantidade: gramas }]
+      }
+      const prato = ControladorDeCardapio.criarPrato(entrada, 1)
+      return { insumo, entrada, prato }
+    }
+
+    it.each([0.5, 0.999])('rejeita %s porção de 1 g antes de persistir qualquer linha', (quantidade) => {
+      const { insumo, prato } = cadastrarReceitaEmGramas(1)
+      expect(() => ControladorDePedido.criarPedido(1, [
+        { pratoId: pratoRefriId, quantidade: 1 }, { pratoId: prato.id, quantidade }
+      ])).toThrow('três casas decimais')
+      expect(ControladorDePedido.listarAbertos()).toEqual([])
+      expect(getDatabase().prepare('SELECT * FROM item_pedido').all()).toEqual([])
+      expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(1)
+      expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+    })
+
+    it.each([
+      { gramas: 2, quantidade: 0.5, saldo: 0.999 },
+      { gramas: 1, quantidade: 1, saldo: 0.999 },
+      { gramas: 100, quantidade: 0.3, saldo: 0.97 }
+    ])('baixa exatamente $gramas g vezes $quantidade porção quando representável', ({ gramas, quantidade, saldo }) => {
+      const { insumo, prato } = cadastrarReceitaEmGramas(gramas)
+      const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: prato.id, quantidade }])
+      ControladorDePedido.fecharPedido(obterIdPedido(pedido), 1)
+      expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(saldo)
+    })
+
+    it('preserva o pedido e seus itens quando uma edição exige consumo não representável', () => {
+      const { insumo, prato } = cadastrarReceitaEmGramas(1)
+      const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 1 }])
+      const id = obterIdPedido(pedido)
+      expect(() => ControladorDePedido.atualizarPedido(id, [
+        { pratoId: pratoRefriId, quantidade: 2 }, { pratoId: prato.id, quantidade: 0.5 }
+      ])).toThrow('três casas decimais')
+      expect(ControladorDePedido.buscarPorId(id)).toEqual(pedido)
+      expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(1)
+      expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+    })
+
+    it('revalida a precisão ao fechar e preserva estoque, status e financeiro se a receita mudou', () => {
+      const { insumo, entrada, prato } = cadastrarReceitaEmGramas(2)
+      const pedido = ControladorDePedido.criarPedido(1, [
+        { itemId: refriId, nome: 'Refrigerante Lata', quantidade: 1, precoUnitario: 5 },
+        { pratoId: prato.id, quantidade: 0.5 }
+      ])
+      const id = obterIdPedido(pedido)
+      ControladorDeCardapio.atualizarPrato(prato.id, {
+        ...entrada, componentes: [{ ...entrada.componentes[0], quantidade: 1 }]
+      }, 1)
+      expect(() => ControladorDePedido.fecharPedido(id, 1)).toThrow('três casas decimais')
+      expect(ControladorDePedido.buscarPorId(id)).toEqual(pedido)
+      expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(1)
+      expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+      expect(getDatabase().prepare('SELECT * FROM financeiro WHERE pedido_id = ?').all(id)).toEqual([])
+    })
+  })
+
+  it('cria e fecha pedido com o nome curto do cadastro, ignorando o nome enviado para o vínculo', () => {
+    const insumo = ControladorDeItem.criarItem({
+      nome: 'Pó', categoria: 'Alimentos Não Perecíveis', unidade: 'kg',
+      preco: 10, qtdAtual: 1, qtdMinima: 0.1
+    })
+    const pedido = ControladorDePedido.criarPedido(1, [
+      { itemId: insumo.id, nome: '', quantidade: 0.125, precoUnitario: 10 }
+    ])
+    const id = obterIdPedido(pedido)
+    expect(pedido.itens[0]).toMatchObject({ itemId: insumo.id, nome: 'Pó' })
+    expect(getDatabase().prepare('SELECT nome_avulso, item_estoque_id FROM item_pedido WHERE id_pedido = ?').get(id))
+      .toEqual({ nome_avulso: 'Pó', item_estoque_id: insumo.id })
+    expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(1)
+    const fechado = ControladorDePedido.fecharPedido(id, 1).pedido
+    expect(fechado.itens[0].nome).toBe('Pó')
+    expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(0.875)
+    expect(fechado.valor).toBe(1.25)
+  })
+
+  it('mantém no SQLite a rejeição de nomes curtos livres e nomes vazios vinculados', () => {
+    const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 1 }])
+    const inserir = getDatabase().prepare(`
+      INSERT INTO item_pedido (id_pedido, id_prato, item_estoque_id, nome_avulso, quantidade, preco_unitario)
+      VALUES (?, NULL, ?, ?, 1, 5)
+    `)
+    expect(() => inserir.run(obterIdPedido(pedido), null, 'Pó')).toThrow('CHECK')
+    expect(() => inserir.run(obterIdPedido(pedido), refriId, '  ')).toThrow('CHECK')
+    expect(ControladorDePedido.buscarPorId(obterIdPedido(pedido))).toEqual(pedido)
   })
 
   describe('Consumo da composição por quantidade de porções', () => {

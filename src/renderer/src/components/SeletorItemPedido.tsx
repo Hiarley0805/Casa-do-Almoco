@@ -32,7 +32,7 @@ export default function SeletorItemPedido({ children, desabilitado, onAdicionarA
   function adicionarAvulso(): void {
     try {
       if (!selecionado) throw new Error('Selecione um item do estoque.')
-      const item = normalizarItemAvulso(selecionado.nome, preco.trim() === '' ? NaN : Number(preco))
+      const item = normalizarItemAvulso(selecionado.nome, preco.trim() === '' ? NaN : Number(preco), selecionado.id)
       const qtd = Number(quantidade)
       if (!Number.isFinite(qtd) || qtd <= 0) {
         throw new Error('Informe uma quantidade maior que zero.')

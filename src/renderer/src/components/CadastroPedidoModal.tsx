@@ -6,6 +6,7 @@ import { arredondarMoedaPedido } from "../../../models/Pedido";
 import { extrairMensagemErro } from "../utils/erroIpc";
 import {
   incluirItemFormulario,
+  validarQuantidadePrato,
   type ItemFormulario,
   type NovoItemFormulario,
 } from "../utils/itensPedido";
@@ -144,6 +145,13 @@ export default function CadastroPedidoModal({
 
     if (!validarQuantidade(quantidadePrato)) {
       setErro("A quantidade deve ser um número igual ou maior que 0,001.");
+      return;
+    }
+
+    try {
+      validarQuantidadePrato(Number(quantidadePrato), pratoAtual.componentes);
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : "Quantidade inválida para o prato.");
       return;
     }
 

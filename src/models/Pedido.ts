@@ -1,3 +1,6 @@
+import { ErroEstoque, type ItemModel } from './Item'
+import { arredondarQtd, unidadeAceitaDecimal, validarCasasDecimaisQtd } from './Unidade'
+
 export interface PedidoModel {
   id?: number
   mesa: number
@@ -28,9 +31,13 @@ export function arredondarMoedaPedido(valor: number): number {
   return Math.round((valor + Number.EPSILON * Math.abs(valor)) * 100) / 100
 }
 
-export function normalizarItemAvulso(nome: unknown, preco: unknown) {
+export function normalizarItemAvulso(nome: unknown, preco: unknown, itemId?: number) {
   const nomeNormalizado = typeof nome === 'string' ? nome.trim().replace(/\s+/g, ' ') : ''
-  if ([...nomeNormalizado].length <= 2) {
+  if (itemId !== undefined && (!Number.isSafeInteger(itemId) || itemId <= 0)) {
+    throw new Error('Item do estoque inválido.')
+  }
+  if (!nomeNormalizado) throw new Error('O nome do item avulso é obrigatório.')
+  if (itemId === undefined && [...nomeNormalizado].length <= 2) {
     throw new Error('O nome do item avulso deve ter mais de 2 caracteres.')
   }
 
@@ -40,6 +47,26 @@ export function normalizarItemAvulso(nome: unknown, preco: unknown) {
   }
 
   return { pratoId: null, nome: nomeNormalizado, precoUnitario }
+}
+
+export function quantidadeParaBaixa(quantidade: number, insumo: Pick<ItemModel, 'nome' | 'unidade'>): number {
+  try {
+    validarCasasDecimaisQtd(quantidade)
+  } catch {
+    throw new ErroEstoque(
+      `O consumo de "${insumo.nome}" deve ter no máximo três casas decimais em ${insumo.unidade}.`
+    )
+  }
+  const consumo = arredondarQtd(quantidade)
+  if (!Number.isFinite(consumo) || consumo <= 0) {
+    throw new ErroEstoque(
+      `A quantidade de "${insumo.nome}" não pode ser registrada em ${insumo.unidade} com três casas decimais.`
+    )
+  }
+  if (!unidadeAceitaDecimal(insumo.unidade) && !Number.isInteger(consumo)) {
+    throw new ErroEstoque(`O consumo de "${insumo.nome}" deve ser inteiro em ${insumo.unidade}.`)
+  }
+  return consumo
 }
 
 export function consolidarItensPedido(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[] {

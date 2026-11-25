@@ -1,10 +1,11 @@
 import { getDatabase } from '../../main/database'
 import { ErroEstoque, type ItemModel } from '../Item'
-import { arredondarQtd, unidadeAceitaDecimal, unidadeEstoqueValida, validarCasasDecimaisQtd } from '../Unidade'
+import { arredondarQtd, unidadeEstoqueValida, validarCasasDecimaisQtd } from '../Unidade'
 import {
   arredondarMoedaPedido,
   consolidarItensPedido,
   normalizarItemAvulso,
+  quantidadeParaBaixa,
   type ItemPedidoEntrada,
   type ItensDoPedido,
   type PedidoModel
@@ -118,27 +119,19 @@ function validarItem(item: ItemPedidoEntrada): ItemPedidoEntrada {
   }
   validarCasasDecimaisQtd(item.quantidade)
   if (item.pratoId == null) {
-    return { ...normalizarItemAvulso(item.nome, item.precoUnitario), itemId: item.itemId, quantidade: item.quantidade }
+    let nome = item.nome
+    if (item.itemId !== undefined) {
+      if (!Number.isSafeInteger(item.itemId) || item.itemId <= 0) throw new Error('Item do estoque inválido.')
+      const insumo = QueryItem.buscarPorId(item.itemId)
+      if (!insumo) throw new ErroEstoque('Item avulso não encontrado no estoque.')
+      nome = insumo.nome
+    }
+    return { ...normalizarItemAvulso(nome, item.precoUnitario, item.itemId), itemId: item.itemId, quantidade: item.quantidade }
   }
   if (!Number.isSafeInteger(item.pratoId) || item.pratoId <= 0) {
     throw new Error('Identificador de prato inválido.')
   }
   return item
-}
-
-function quantidadeParaBaixa(quantidade: number, insumo: Pick<ItemModel, 'nome' | 'unidade'>): number {
-  const consumo = arredondarQtd(quantidade)
-  if (!Number.isFinite(consumo) || consumo <= 0) {
-    throw new ErroEstoque(
-      `A quantidade de "${insumo.nome}" não pode ser registrada em ${insumo.unidade} com três casas decimais.`
-    )
-  }
-  const inteiro = Math.round(quantidade)
-  const tolerancia = Number.EPSILON * Math.max(1, Math.abs(quantidade)) * 4
-  if (!unidadeAceitaDecimal(insumo.unidade) && Math.abs(quantidade - inteiro) > tolerancia) {
-    throw new ErroEstoque(`O consumo de "${insumo.nome}" deve ser inteiro em ${insumo.unidade}.`)
-  }
-  return consumo
 }
 
 function inserirLinhaPedido(idPedido: number, item: ItemPedidoEntrada, precoAnterior?: number): void {

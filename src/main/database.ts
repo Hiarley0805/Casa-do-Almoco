@@ -34,7 +34,9 @@ const criarTabelaItemPedido = `
     CHECK (
       (id_prato IS NOT NULL AND nome_avulso IS NULL)
       OR (id_prato IS NULL AND nome_avulso IS NOT NULL
-          AND length(trim(nome_avulso)) > 2 AND preco_unitario >= 0)
+          AND length(trim(nome_avulso)) > 0
+          AND (item_estoque_id IS NOT NULL OR length(trim(nome_avulso)) > 2)
+          AND preco_unitario >= 0)
     ),
     FOREIGN KEY (id_pedido) REFERENCES pedido(id_pedido) ON DELETE CASCADE,
     FOREIGN KEY (id_prato) REFERENCES cardapio_pratos(id)

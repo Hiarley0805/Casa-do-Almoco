@@ -38,14 +38,15 @@ function normalizarItens(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[] {
     }
     const qtd = typeof item.quantidade === 'number' ? arredondarQtd(item.quantidade) : NaN
     if (item.pratoId == null) {
-      let avulso = normalizarItemAvulso(item.nome, item.precoUnitario)
+      let nome = item.nome
       if (item.itemId !== undefined) {
         if (!Number.isSafeInteger(item.itemId) || item.itemId <= 0) throw new Error('Item do estoque inválido.')
         const insumo = QueryItem.buscarPorId(item.itemId)
         if (!insumo) throw new Error('Item avulso não encontrado no estoque.')
         validarPrecisaoQtd(qtd, insumo.unidade)
-        avulso = normalizarItemAvulso(insumo.nome, item.precoUnitario)
+        nome = insumo.nome
       }
+      const avulso = normalizarItemAvulso(nome, item.precoUnitario, item.itemId)
       if (!Number.isFinite(qtd) || qtd <= 0) {
         throw new Error(`Informe uma quantidade válida para ${avulso.nome} (maior que zero).`)
       }
