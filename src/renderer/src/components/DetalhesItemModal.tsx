@@ -254,7 +254,7 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
                 placeholder={unidadeAceitaDecimal(item.unidade) ? 'Ex: 10 ou 1.5' : 'Ex: 10'}
                 value={qtdMovimentar}
                 onChange={(e) => setQtdMovimentar(e.target.value)}
-                className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
+                className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
               />
             </div>
           </div>
@@ -337,7 +337,7 @@ export default function DetalhesItemModal({ item, onClose, onEntrada, onSaida, o
                         void handleSalvarPreco();
                       }
                     }}
-                    className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
+                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
                   />
                 </div>
                 <button

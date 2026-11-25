@@ -6,7 +6,9 @@ import {
   type PedidoModel
 } from '../../models/Pedido'
 import { QueryCardapio } from '../../models/queryCardapio/queryCardapio'
-import { arredondarQtd } from '../../models/Unidade'
+import { arredondarQtd, validarCasasDecimaisQtd, validarPrecisaoQtd } from '../../models/Unidade'
+import { QueryItem } from '../../models/queryItems/queryItem'
+import { QueryUsuario } from '../../models/queryUser/queryUsuario'
 import { QueryPedido } from '../../models/queryPedido/queryPedido'
 
 export interface FechamentoPedido {
@@ -31,13 +33,23 @@ function normalizarItens(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[] {
 
   const normalizados = itens.map((item): ItemPedidoEntrada => {
     if (!item) throw new Error('Item do pedido inválido.')
+    if (typeof item.quantidade === 'number' && Number.isFinite(item.quantidade) && item.quantidade > 0) {
+      validarCasasDecimaisQtd(item.quantidade)
+    }
     const qtd = typeof item.quantidade === 'number' ? arredondarQtd(item.quantidade) : NaN
     if (item.pratoId == null) {
-      const avulso = normalizarItemAvulso(item.nome, item.precoUnitario)
+      let avulso = normalizarItemAvulso(item.nome, item.precoUnitario)
+      if (item.itemId !== undefined) {
+        if (!Number.isSafeInteger(item.itemId) || item.itemId <= 0) throw new Error('Item do estoque inválido.')
+        const insumo = QueryItem.buscarPorId(item.itemId)
+        if (!insumo) throw new Error('Item avulso não encontrado no estoque.')
+        validarPrecisaoQtd(qtd, insumo.unidade)
+        avulso = normalizarItemAvulso(insumo.nome, item.precoUnitario)
+      }
       if (!Number.isFinite(qtd) || qtd <= 0) {
         throw new Error(`Informe uma quantidade válida para ${avulso.nome} (maior que zero).`)
       }
-      return { ...avulso, quantidade: qtd }
+      return { ...avulso, itemId: item.itemId, quantidade: qtd }
     }
 
     if (!Number.isSafeInteger(item.pratoId) || item.pratoId <= 0) {
@@ -76,7 +88,11 @@ export const ControladorDePedido = {
     return QueryPedido.buscarAbertoPorMesa(mesa)
   },
 
-  criarPedido(mesa: number, itens: ItemPedidoEntrada[]): PedidoModel {
+  criarPedido(mesa: number, itens: ItemPedidoEntrada[], atendenteId?: number): PedidoModel {
+    const atendente = atendenteId === undefined ? null : QueryUsuario.buscarPorId(atendenteId)
+    if (atendenteId !== undefined && (!Number.isSafeInteger(atendenteId) || atendenteId <= 0 || !atendente)) {
+      throw new Error('Atendente não encontrado.')
+    }
     const mesaValida = validarMesa(mesa)
     const aberto = QueryPedido.buscarAbertoPorMesa(mesaValida)
     if (aberto) {
@@ -85,7 +101,7 @@ export const ControladorDePedido = {
 
     const itensValidos = normalizarItens(itens)
     try {
-      const novoPedido = QueryPedido.criar(mesaValida, itensValidos)
+      const novoPedido = QueryPedido.criar(mesaValida, itensValidos, atendente?.nome)
       if (!novoPedido) throw new Error('Erro ao recuperar o pedido recém-criado.')
       return novoPedido
     } catch (error) {

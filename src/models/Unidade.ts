@@ -24,7 +24,16 @@ export function unidadeAceitaDecimal(unidade: UnidadeEstoque): boolean {
   return unidadesCompativeis(unidade).length > 1
 }
 
+export function validarCasasDecimaisQtd(qtd: number): void {
+  const escalada = qtd * 1000
+  const tolerancia = Number.EPSILON * Math.max(1, Math.abs(escalada)) * 4
+  if (!Number.isFinite(escalada) || Math.abs(escalada - Math.round(escalada)) > tolerancia) {
+    throw new Error('A quantidade deve ter no máximo três casas decimais.')
+  }
+}
+
 export function validarPrecisaoQtd(qtd: number, unidade: UnidadeEstoque): void {
+  validarCasasDecimaisQtd(qtd)
   if (!unidadeAceitaDecimal(unidade) && !Number.isInteger(qtd)) {
     throw new Error('Essa unidade não aceita quantidade decimal. Use um número inteiro.')
   }

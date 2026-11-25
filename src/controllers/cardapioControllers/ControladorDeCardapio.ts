@@ -1,5 +1,5 @@
 import { QueryCardapio } from '../../models/queryCardapio/queryCardapio'
-import { unidadeEstoqueValida, validarPrecisaoQtd } from '../../models/Unidade'
+import { unidadeEstoqueValida, validarPrecisaoQtd, validarCasasDecimaisQtd } from '../../models/Unidade'
 import { QueryUsuario } from '../../models/queryUser/queryUsuario'
 import {
   UNIDADES_PERMITIDAS,
@@ -88,6 +88,7 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
     if (!(UNIDADES_PERMITIDAS as readonly string[]).includes(c.unidade)) {
       throw new Error(`A unidade do componente "${nomeComp}" é inválida.`)
     }
+    validarCasasDecimaisQtd(c.quantidade)
     if (unidadeEstoqueValida(c.unidade)) validarPrecisaoQtd(c.quantidade, c.unidade)
     if (c.itemId !== undefined && (!Number.isSafeInteger(c.itemId) || c.itemId <= 0)) {
       throw new Error(`O ingrediente "${nomeComp}" não foi encontrado no estoque.`)

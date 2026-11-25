@@ -221,7 +221,7 @@ export default function CadastroPratoModal({
                   maxLength={100}
                   onChange={(event) => setNome(event.target.value)}
                   placeholder="Ex.: Carne com legumes"
-                  className="mt-1 w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
+                  className="mt-1 w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
                 />
 
                 <span className="mt-1 block text-[10px] font-normal text-gray-400">
@@ -251,7 +251,7 @@ export default function CadastroPratoModal({
                     }
                   }}
                   placeholder="0,00"
-                  className="mt-1 w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
+                  className="mt-1 w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
                 />
               </label>
             </div>
@@ -319,7 +319,7 @@ export default function CadastroPratoModal({
                             atualizarComponente(index, { quantidade: event.target.value })
                           }
                           placeholder="0"
-                          className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
+                          className="mt-1.5 w-full px-2.5 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
                         />
                       </label>
 

@@ -46,8 +46,8 @@ const api: CustomApi = {
   listarPedidosFechados: () => ipcRenderer.invoke('pedidos:listar-fechados'),
   buscarPedidoPorId: (id: number) => ipcRenderer.invoke('pedidos:buscar-id', id),
   buscarPedidoAbertoPorMesa: (mesa: number) => ipcRenderer.invoke('pedidos:buscar-aberto-mesa', mesa),
-  criarPedido: (mesa: number, itens: ItemPedidoEntrada[]) =>
-    ipcRenderer.invoke('pedidos:criar', { mesa, itens }),
+  criarPedido: (mesa: number, itens: ItemPedidoEntrada[], atendenteId?: number) =>
+    ipcRenderer.invoke('pedidos:criar', { mesa, itens, atendenteId }),
   atualizarPedido: (idPedido: number, itens: ItemPedidoEntrada[]) =>
     ipcRenderer.invoke('pedidos:atualizar', { idPedido, itens }),
   fecharPedido: (idPedido: number, responsavelFechamento: string | number) =>

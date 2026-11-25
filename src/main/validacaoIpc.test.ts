@@ -104,7 +104,7 @@ describe('dados de pedidos', () => {
   it('aceita itens do cardápio e avulsos, inclusive preço zero e pratoId omitido', () => {
     const itens = [
       { pratoId: 1, quantidade: 2 },
-      { pratoId: null, quantidade: 1, nome: 'Cortesia', precoUnitario: 0 },
+      { pratoId: null, itemId: 2, quantidade: 1, nome: 'Cortesia', precoUnitario: 0 },
       { quantidade: 1.5, nome: 'Porção extra', precoUnitario: 10.5 }
     ]
     expect(itensPedidoIpc(itens)).toEqual(itens)
@@ -114,6 +114,7 @@ describe('dados de pedidos', () => {
     { itens: [], mensagem: 'lista não vazia' },
     { itens: [null], mensagem: 'Dados da operação inválidos' },
     { itens: Array(1), mensagem: 'Dados da operação inválidos' },
+    { itens: [{ itemId: '2', quantidade: 1, nome: 'Extra', precoUnitario: 5 }], mensagem: 'Item do estoque inválido' },
     { itens: [{ pratoId: '1', quantidade: 1 }], mensagem: 'Identificador de prato inválido' },
     { itens: [{ pratoId: 1, quantidade: '2' }], mensagem: 'A quantidade do item' },
     { itens: [{ quantidade: 1, precoUnitario: 0 }], mensagem: 'O nome do item avulso' },

@@ -297,7 +297,7 @@ export default function DetalhesPratoModal({
                     }
                     disabled={!editando || salvando}
                     maxLength={100}
-                    className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50 disabled:text-gray-400"
+                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50 disabled:text-gray-400"
                   />
                 </label>
 
@@ -314,7 +314,7 @@ export default function DetalhesPratoModal({
                     disabled={!editando || salvando}
                     inputMode="decimal"
                     placeholder="0,00"
-                    className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50 disabled:text-gray-400"
+                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50 disabled:text-gray-400"
                   />
 
                   {!editando && (
@@ -387,7 +387,7 @@ export default function DetalhesPratoModal({
                                 atualizarComponente(index, { quantidade: e.target.value })
                               }
                               disabled={!editando || salvando}
-                              className="mt-1.5 block h-9 w-full rounded-lg border border-gray-200 bg-gray-50/50 px-2.5 text-xs text-gray-700 placeholder-gray-300 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#5b9e31] disabled:bg-gray-50"
+                              className="mt-1.5 block h-9 w-full rounded-lg border border-gray-200 bg-gray-50 px-2.5 text-xs text-gray-700 placeholder-gray-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#5b9e31] disabled:bg-gray-50"
                             />
                           </label>
 

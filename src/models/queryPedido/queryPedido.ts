@@ -1,6 +1,6 @@
 import { getDatabase } from '../../main/database'
 import { ErroEstoque, type ItemModel } from '../Item'
-import { arredondarQtd, unidadeAceitaDecimal, unidadeEstoqueValida } from '../Unidade'
+import { arredondarQtd, unidadeAceitaDecimal, unidadeEstoqueValida, validarCasasDecimaisQtd } from '../Unidade'
 import {
   arredondarMoedaPedido,
   consolidarItensPedido,
@@ -21,6 +21,7 @@ export interface PedidoRow {
   criado_em: string
   fechado_em: string | null
   fechado_por: string | null
+  atendente_nome: string | null
 }
 
 export interface ItemPedidoRow {
@@ -28,6 +29,7 @@ export interface ItemPedidoRow {
   id_pedido: number
   id_prato: number | null
   nome_avulso: string | null
+  item_estoque_id: number | null
   quantidade: number
   preco_unitario: number
 }
@@ -47,6 +49,7 @@ function mapearItemPedido(row: ItemPedidoRow, nomePrato?: string): ItensDoPedido
   return {
     id: row.id_item_pedido,
     pratoId: row.id_prato,
+    itemId: row.item_estoque_id ?? undefined,
     nome: row.nome_avulso ?? nomePrato ?? `Prato #${row.id_prato}`,
     precoUnitario,
     quantidade,
@@ -70,7 +73,8 @@ function mapearPedido(row: PedidoRow, itens: ItensDoPedido[]): PedidoModel {
     valor: valorPersistido,
     criadoEm: new Date(paraIsoUtc(row.criado_em) ?? row.criado_em),
     fechadoEm: row.fechado_em ? new Date(paraIsoUtc(row.fechado_em) ?? row.fechado_em) : null,
-    fechadoPor: row.fechado_por
+    fechadoPor: row.fechado_por,
+    usuarioNome: row.atendente_nome ?? undefined
   }
 }
 
@@ -112,8 +116,9 @@ function validarItem(item: ItemPedidoEntrada): ItemPedidoEntrada {
   if (!item || !Number.isFinite(item.quantidade) || item.quantidade <= 0) {
     throw new Error('Quantidade do item deve ser maior que zero.')
   }
+  validarCasasDecimaisQtd(item.quantidade)
   if (item.pratoId == null) {
-    return { ...normalizarItemAvulso(item.nome, item.precoUnitario), quantidade: item.quantidade }
+    return { ...normalizarItemAvulso(item.nome, item.precoUnitario), itemId: item.itemId, quantidade: item.quantidade }
   }
   if (!Number.isSafeInteger(item.pratoId) || item.pratoId <= 0) {
     throw new Error('Identificador de prato inválido.')
@@ -128,7 +133,9 @@ function quantidadeParaBaixa(quantidade: number, insumo: Pick<ItemModel, 'nome' 
       `A quantidade de "${insumo.nome}" não pode ser registrada em ${insumo.unidade} com três casas decimais.`
     )
   }
-  if (!unidadeAceitaDecimal(insumo.unidade) && !Number.isInteger(consumo)) {
+  const inteiro = Math.round(quantidade)
+  const tolerancia = Number.EPSILON * Math.max(1, Math.abs(quantidade)) * 4
+  if (!unidadeAceitaDecimal(insumo.unidade) && Math.abs(quantidade - inteiro) > tolerancia) {
     throw new ErroEstoque(`O consumo de "${insumo.nome}" deve ser inteiro em ${insumo.unidade}.`)
   }
   return consumo
@@ -137,6 +144,12 @@ function quantidadeParaBaixa(quantidade: number, insumo: Pick<ItemModel, 'nome' 
 function inserirLinhaPedido(idPedido: number, item: ItemPedidoEntrada, precoAnterior?: number): void {
   const avulso = item.pratoId == null
   let preco = item.precoUnitario
+  if (avulso && item.itemId !== undefined) {
+    if (!Number.isSafeInteger(item.itemId) || item.itemId <= 0) throw new Error('Item do estoque inválido.')
+    const insumo = QueryItem.buscarPorId(item.itemId)
+    if (!insumo) throw new ErroEstoque('Item avulso não encontrado no estoque.')
+    quantidadeParaBaixa(item.quantidade, insumo)
+  }
   if (!avulso) {
     const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
     if (!prato) throw new Error(`Prato com ID ${item.pratoId} não encontrado no cardápio.`)
@@ -155,9 +168,9 @@ function inserirLinhaPedido(idPedido: number, item: ItemPedidoEntrada, precoAnte
     preco = precoAnterior ?? prato.preco
   }
   getDatabase().prepare(
-    `INSERT INTO item_pedido (id_pedido, id_prato, nome_avulso, quantidade, preco_unitario)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(idPedido, item.pratoId ?? null, avulso ? item.nome : null, item.quantidade, preco)
+    `INSERT INTO item_pedido (id_pedido, id_prato, nome_avulso, quantidade, preco_unitario, item_estoque_id)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(idPedido, item.pratoId ?? null, avulso ? item.nome : null, item.quantidade, preco, avulso ? item.itemId ?? null : null)
 }
 
 function buscarNomesPratosPorIds(idsPratos: number[]): Map<number, string> {
@@ -268,7 +281,7 @@ export const QueryPedido = {
     }).immediate()
   },
 
-  criar(mesa: number, itens: ItemPedidoEntrada[]): PedidoModel | null {
+  criar(mesa: number, itens: ItemPedidoEntrada[], atendenteNome?: string): PedidoModel | null {
     if (!Number.isInteger(mesa) || mesa <= 0) {
       throw new Error('Identificador de mesa inválido.')
     }
@@ -281,8 +294,8 @@ export const QueryPedido = {
 
     const executar = db.transaction((): number => {
       const resultado = db
-        .prepare("INSERT INTO pedido (mesa, status, valor, criado_em) VALUES (?, 'aberto', 0, ?)")
-        .run(mesa, new Date().toISOString())
+        .prepare("INSERT INTO pedido (mesa, status, valor, criado_em, atendente_nome) VALUES (?, 'aberto', 0, ?, ?)")
+        .run(mesa, new Date().toISOString(), atendenteNome ?? null)
       const idPedido = Number(resultado.lastInsertRowid)
 
       for (const item of consolidados) inserirLinhaPedido(idPedido, item)
@@ -359,7 +372,15 @@ export const QueryPedido = {
 
       const consumo = new Map<number, number>()
       for (const item of itensDoPedido) {
-        if (item.pratoId === null) continue
+        if (item.pratoId === null) {
+          if (item.itemId !== undefined) {
+            const insumo = QueryItem.buscarPorId(item.itemId)
+            if (!insumo) throw new ErroEstoque('Item avulso não encontrado no estoque.')
+            quantidadeParaBaixa(item.quantidade, insumo)
+            consumo.set(item.itemId, (consumo.get(item.itemId) ?? 0) + item.quantidade)
+          }
+          continue
+        }
         const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
         if (!prato) {
           throw new ErroEstoque(`Prato "${item.nome}" não encontrado no cardápio.`)

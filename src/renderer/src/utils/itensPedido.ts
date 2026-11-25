@@ -1,6 +1,6 @@
 import type { ItemPedido } from '../views/Pedidos'
 
-export type NovoItemFormulario = Pick<ItemPedido, 'pratoId' | 'tipo' | 'nome' | 'precoUnitario'> & {
+export type NovoItemFormulario = Pick<ItemPedido, 'pratoId' | 'itemId' | 'tipo' | 'nome' | 'precoUnitario'> & {
   quantidade: string
 }
 
@@ -18,7 +18,7 @@ export function incluirItemFormulario(
       return item.pratoId !== null && String(item.pratoId) === String(novo.pratoId)
     }
     return (
-      item.pratoId === null && item.nome === novo.nome && item.precoUnitario === novo.precoUnitario
+      item.pratoId === null && item.itemId === novo.itemId && item.nome === novo.nome && item.precoUnitario === novo.precoUnitario
     )
   })
   if (!existente) return [...itens, novo]

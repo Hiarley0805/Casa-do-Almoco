@@ -18,6 +18,7 @@ vi.mock('../../../main/database', async () => {
       UNIQUE(nome, categoria)
     );
     CREATE TABLE cardapio_componentes (item_id INTEGER, nome TEXT NOT NULL, unidade TEXT NOT NULL);
+    CREATE TABLE item_pedido (item_estoque_id INTEGER REFERENCES itens(id));
   `)
 
   return { getDatabase: () => db, initDatabase: () => db }

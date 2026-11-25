@@ -7,15 +7,17 @@ export interface PedidoModel {
   criadoEm: Date
   fechadoEm: Date | null
   fechadoPor: string | null
+  usuarioNome?: string
 }
 
 export type ItemPedidoEntrada =
   | { pratoId: number; quantidade: number; nome?: string; precoUnitario?: number }
-  | { pratoId?: null; quantidade: number; nome: string; precoUnitario: number }
+  | { pratoId?: null; itemId?: number; quantidade: number; nome: string; precoUnitario: number }
 
 export interface ItensDoPedido {
   id: number
   pratoId: number | null
+  itemId?: number
   nome: string
   precoUnitario: number
   quantidade: number
@@ -43,7 +45,7 @@ export function normalizarItemAvulso(nome: unknown, preco: unknown) {
 export function consolidarItensPedido(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[] {
   const somados = new Map<number | string, ItemPedidoEntrada>()
   for (const item of itens) {
-    const chave = item.pratoId ?? JSON.stringify([item.nome, item.precoUnitario])
+    const chave = item.pratoId ?? JSON.stringify([item.itemId, item.nome, item.precoUnitario])
     const anterior = somados.get(chave)
     const quantidade = Math.round(((anterior?.quantidade ?? 0) + item.quantidade) * 1000) / 1000
     if (!Number.isFinite(quantidade)) throw new Error('A quantidade total do item é muito grande.')

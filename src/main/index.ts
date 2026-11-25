@@ -167,8 +167,11 @@ app.whenReady().then(async () => {
     ControladorDePedido.buscarAbertoPorMesa(idIpc(mesa, 'Número da mesa'))
   )
   ipcMain.handle('pedidos:criar', (_, entrada: unknown) => {
-    const { mesa, itens } = registroIpc(entrada)
-    return ControladorDePedido.criarPedido(idIpc(mesa, 'Número da mesa'), itensPedidoIpc(itens))
+    const { mesa, itens, atendenteId } = registroIpc(entrada)
+    return ControladorDePedido.criarPedido(
+      idIpc(mesa, 'Número da mesa'), itensPedidoIpc(itens),
+      atendenteId === undefined ? undefined : idIpc(atendenteId, 'Atendente')
+    )
   })
   ipcMain.handle('pedidos:atualizar', (_, entrada: unknown) => {
     const { idPedido, itens } = registroIpc(entrada)

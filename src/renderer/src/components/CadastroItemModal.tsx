@@ -123,7 +123,7 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
               placeholder="Ex: Arroz Agulhinha Tipo 1"
               value={nome}
               onChange={(e) => setNome(e.target.value)}
-              className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
+              className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
             />
           </div>
 
@@ -136,7 +136,7 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
               placeholder="Ex: 82.00"
               value={preco}
               onChange={(e) => setPreco(e.target.value)}
-              className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
+              className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
             />
           </div>
 
@@ -181,7 +181,7 @@ export default function CadastroItemModal({ isOpen, onClose, onSave }: CadastroI
               placeholder={unidadeAceitaDecimal(unidade) ? 'Ex: 15 ou 10.5' : 'Ex: 15'}
               value={qtdMinima}
               onChange={(e) => setQtdMinima(e.target.value)}
-              className={`w-full px-3 py-2 bg-gray-50/50 border rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:bg-white transition-all ${
+              className={`w-full px-3 py-2 bg-gray-50 border rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:bg-white transition-all ${
                 erro ? 'border-red-300 focus:ring-red-500' : 'border-gray-200 focus:ring-[#5b9e31]'
               }`}
             />

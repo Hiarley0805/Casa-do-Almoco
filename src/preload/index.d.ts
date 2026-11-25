@@ -109,6 +109,7 @@ export interface PedidoData {
   criadoEm: Date | string
   fechadoEm?: Date | string | null
   fechadoPor?: string | null
+  usuarioNome?: string
 }
 
 export interface FechamentoPedidoData {
@@ -147,7 +148,7 @@ export interface CustomApi {
   listarPedidosFechados: () => Promise<PedidoData[]>
   buscarPedidoPorId: (id: number) => Promise<PedidoData | null>
   buscarPedidoAbertoPorMesa: (mesa: number) => Promise<PedidoData | null>
-  criarPedido: (mesa: number, itens: ItemPedidoEntrada[]) => Promise<PedidoData>
+  criarPedido: (mesa: number, itens: ItemPedidoEntrada[], atendenteId?: number) => Promise<PedidoData>
   atualizarPedido: (idPedido: number, itens: ItemPedidoEntrada[]) => Promise<PedidoData>
   fecharPedido: (
     idPedido: number,

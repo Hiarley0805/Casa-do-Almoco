@@ -79,11 +79,12 @@ export function novoUsuarioIpc(valor: unknown): NovoUsuarioInput {
 
 export function itensPedidoIpc(valor: unknown): ItemPedidoEntrada[] {
   return Array.from(arrayIpc(valor, 'A lista de itens do pedido'), (entrada): ItemPedidoEntrada => {
-    const { pratoId, quantidade, nome, precoUnitario } = registroIpc(entrada)
+    const { pratoId, itemId, quantidade, nome, precoUnitario } = registroIpc(entrada)
     const qtd = numeroPositivoIpc(quantidade, 'A quantidade do item')
     if (pratoId == null) {
       return {
         pratoId,
+        itemId: itemId === undefined ? undefined : idIpc(itemId, 'Item do estoque'),
         quantidade: qtd,
         nome: textoIpc(nome, 'O nome do item avulso'),
         precoUnitario: numeroIpc(precoUnitario, 'O preço unitário do item avulso')

@@ -1,5 +1,5 @@
 import { mensagemComponenteDuplicado, normalizarNomeCardapio, UNIDADES_PERMITIDAS, type UnidadeComponente } from '../../../models/Prato'
-import { unidadeEstoqueValida, unidadesCompativeis, validarPrecisaoQtd } from '../../../models/Unidade'
+import { unidadeEstoqueValida, unidadesCompativeis, validarPrecisaoQtd, validarCasasDecimaisQtd } from '../../../models/Unidade'
 import type { ItemData } from '../../../preload/index.d'
 import type { ComponentePrato } from '../views/Cardapio'
 
@@ -49,6 +49,7 @@ export function validarComponentes(
       throw new Error('A quantidade de cada componente deve ser maior que zero.')
     }
     if (!unidade) throw new Error('Selecione a unidade de cada componente.')
+    validarCasasDecimaisQtd(qtd)
     if (unidadeEstoqueValida(unidade)) validarPrecisaoQtd(qtd, unidade)
     return { id, itemId, nome: nomeLimpo, quantidade: qtd, unidade }
   })

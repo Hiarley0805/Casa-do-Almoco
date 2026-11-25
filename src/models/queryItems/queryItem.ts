@@ -180,6 +180,9 @@ export const QueryItem = {
       if (!unidadeAceitaDecimal(unidade) && ![item.qtdAtual, item.qtdMinima].every(Number.isInteger)) {
         throw new Error('A unidade escolhida exige quantidades de estoque inteiras.')
       }
+      if (db.prepare('SELECT 1 FROM item_pedido WHERE item_estoque_id = ? LIMIT 1').get(id)) {
+        throw new Error('Não é possível alterar a unidade de um item avulso vinculado a pedidos ou ao histórico.')
+      }
       const compativeis: readonly string[] = unidadesCompativeis(unidade)
       if (unidadesDosComponentes(item).some((medida) => !compativeis.includes(medida))) {
         throw new Error('Não é possível alterar a unidade. Há componentes no cardápio com medidas incompatíveis.')
@@ -197,6 +200,9 @@ export const QueryItem = {
       if (!item) return false
       if (unidadesDosComponentes(item).length > 0) {
         throw new Error('Não é possível remover o item, pois está em uso no cardápio.')
+      }
+      if (db.prepare('SELECT 1 FROM item_pedido WHERE item_estoque_id = ? LIMIT 1').get(id)) {
+        throw new Error('Não é possível remover o item, pois está em uso em um pedido ou no histórico.')
       }
       if (item.qtdAtual > 0) {
         throw new Error(

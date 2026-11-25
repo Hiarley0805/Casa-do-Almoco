@@ -91,6 +91,110 @@ describe('US6 - Controlador de Pedido', () => {
     pratoRefriId = seeded.pratoRefriId
   })
 
+  it('persiste o atendente da criação após editar, fechar, consultar e remover o usuário', () => {
+    const db = getDatabase()
+    const idAtendente = Number(db.prepare('INSERT INTO user (nome, email, senha) VALUES (?, ?, ?)')
+      .run('Ana Atendente', 'ana-atendente@example.com', 'hash').lastInsertRowid)
+    const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 1 }], idAtendente)
+    const id = obterIdPedido(pedido)
+    expect(pedido.usuarioNome).toBe('Ana Atendente')
+    expect(ControladorDePedido.atualizarPedido(id, [{ pratoId: pratoRefriId, quantidade: 2 }]).usuarioNome)
+      .toBe('Ana Atendente')
+    ControladorDePedido.fecharPedido(id, 1)
+    ControladorDeUsuario.removerUsuario(idAtendente)
+    expect(db.prepare('SELECT atendente_nome FROM pedido WHERE id_pedido = ?').get(id))
+      .toEqual({ atendente_nome: 'Ana Atendente' })
+    expect(ControladorDePedido.buscarPorId(id)?.usuarioNome).toBe('Ana Atendente')
+    expect(ControladorDePedido.listarFechados()[0].usuarioNome).toBe('Ana Atendente')
+  })
+
+  it('rejeita um atendente inexistente antes de persistir o pedido', () => {
+    expect(() => ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 1 }], 999999))
+      .toThrow('Atendente não encontrado')
+    expect(ControladorDePedido.listarAbertos()).toEqual([])
+  })
+
+  it('edita avulso vinculado e soma seu consumo ao do prato sem apagar o item do estoque', () => {
+    const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 2 }])
+    const id = obterIdPedido(pedido)
+    const avulso = { pratoId: null, itemId: refriId, nome: 'Nome enviado', quantidade: 3, precoUnitario: 5 } as const
+    const atualizado = ControladorDePedido.atualizarPedido(id, [
+      { pratoId: pratoRefriId, quantidade: 2 }, avulso
+    ])
+    expect(atualizado.itens[1]).toMatchObject({ itemId: refriId, nome: 'Refrigerante Lata', quantidade: 3 })
+    expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+    const fechado = ControladorDePedido.fecharPedido(id, 1).pedido
+    expect(fechado.valor).toBe(31)
+    expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(7)
+    expect(ControladorDePedido.listarFechados()[0].itens[1].itemId).toBe(refriId)
+    expect(() => ControladorDePedido.fecharPedido(id, 1)).toThrow('já foi fechado')
+    expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(7)
+  })
+
+  it('rejeita avulso vinculado inexistente ou fracionado em unidades inteiras', () => {
+    for (const entrada of [
+      { itemId: 999999, quantidade: 1 }, { itemId: refriId, quantidade: 0.5 }
+    ]) {
+      expect(() => ControladorDePedido.criarPedido(1, [
+        { ...entrada, nome: 'Refrigerante Lata', precoUnitario: 5 }
+      ])).toThrow()
+    }
+    expect(ControladorDePedido.listarAbertos()).toEqual([])
+  })
+
+  it('bloqueia alteração de unidade e exclusão do avulso em uso sem perder o vínculo', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Extra', categoria: 'Bebidas', unidade: 'L', preco: 5, qtdAtual: 1, qtdMinima: 0.1
+    })
+    const pedido = ControladorDePedido.criarPedido(1, [
+      { itemId: item.id, nome: item.nome, quantidade: 1, precoUnitario: 5 }
+    ])
+    expect(() => ControladorDeItem.atualizarUnidade(item.id, 'ml')).toThrow('vinculado a pedidos')
+    ControladorDePedido.fecharPedido(obterIdPedido(pedido), 1)
+    expect(() => ControladorDeItem.removerItem(item.id)).toThrow('em uso em um pedido ou no histórico')
+    expect(ControladorDeItem.buscarPorId(item.id)?.qtdAtual).toBe(0)
+  })
+
+  it('valida todos os consumos do avulso e dos pratos antes de baixar qualquer saldo', () => {
+    const pedido = ControladorDePedido.criarPedido(1, [
+      { pratoId: pratoRefriId, quantidade: 2 },
+      { itemId: refriId, nome: 'Refrigerante Lata', quantidade: 11, precoUnitario: 5 },
+      { pratoId: pratoCarneId, quantidade: 1 }
+    ])
+    const id = obterIdPedido(pedido)
+    expect(() => ControladorDePedido.fecharPedido(id, 1)).toThrow('Estoque insuficiente')
+    expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+    expect(ControladorDeItem.buscarPorId(carneId)?.qtdAtual).toBe(10)
+    expect(ControladorDePedido.buscarPorId(id)?.status).toBe('aberto')
+    expect(getDatabase().prepare('SELECT id FROM financeiro WHERE pedido_id = ?').all(id)).toEqual([])
+  })
+
+  it('desfaz também a baixa de avulso vinculado quando o financeiro falha', () => {
+    const pedido = ControladorDePedido.criarPedido(1, [
+      { itemId: refriId, nome: 'Refrigerante Lata', quantidade: 1, precoUnitario: 5 }
+    ])
+    const db = getDatabase()
+    db.exec("CREATE TRIGGER falha_receita_avulso BEFORE INSERT ON financeiro BEGIN SELECT RAISE(ABORT, 'Falha'); END")
+    try {
+      expect(() => ControladorDePedido.fecharPedido(obterIdPedido(pedido), 1)).toThrow('Nenhuma alteração')
+      expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+      expect(ControladorDePedido.buscarPorId(obterIdPedido(pedido))?.status).toBe('aberto')
+    } finally {
+      db.exec('DROP TRIGGER falha_receita_avulso')
+    }
+  })
+
+  it('rejeita precisão superior a três casas na criação e mantém o pedido numa edição inválida', () => {
+    expect(() => ControladorDePedido.criarPedido(1, [{ pratoId: pratoCarneId, quantidade: 1.0001 }]))
+      .toThrow('três casas decimais')
+    expect(ControladorDePedido.listarAbertos()).toEqual([])
+    const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: pratoCarneId, quantidade: 1 }])
+    expect(() => ControladorDePedido.atualizarPedido(obterIdPedido(pedido), [
+      { itemId: carneId, nome: 'Picanha', quantidade: 0.0009, precoUnitario: 80 }
+    ])).toThrow('três casas decimais')
+    expect(ControladorDePedido.buscarPorId(obterIdPedido(pedido))).toEqual(pedido)
+  })
+
   it('migra unidades de estoque mantendo o significado dos saldos legados', () => {
     const arroz = ControladorDeItem.criarItem({
       nome: 'Arroz Branco', categoria: 'Alimentos Não Perecíveis', preco: 10, qtdMinima: 1, qtdAtual: 7

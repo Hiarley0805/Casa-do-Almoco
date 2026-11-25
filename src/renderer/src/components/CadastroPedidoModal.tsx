@@ -254,6 +254,7 @@ export default function CadastroPedidoModal({
       return {
         id: item.identificador,
         pratoId: item.pratoId,
+        itemId: item.itemId,
         tipo: item.tipo,
         nome: item.nome,
         quantidade,
@@ -349,7 +350,7 @@ export default function CadastroPedidoModal({
                     }}
                     placeholder="Número da mesa"
                     disabled={processando}
-                    className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100"
+                    className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition placeholder:text-gray-500 focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100"
                   />
                 </div>
 
@@ -398,7 +399,7 @@ export default function CadastroPedidoModal({
                         }}
                         placeholder="Digite o nome do prato..."
                         disabled={processando}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none transition placeholder:text-gray-400 focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none transition placeholder:text-gray-500 focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100 bg-white text-gray-800"
                       />
                     </div>
 
@@ -421,7 +422,7 @@ export default function CadastroPedidoModal({
                           limparErro();
                         }}
                         disabled={processando}
-                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none transition focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100"
+                        className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none transition focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100 text-gray-800 placeholder:text-gray-500 bg-white"
                       />
                     </div>
                   </div>
@@ -587,7 +588,7 @@ export default function CadastroPedidoModal({
                                   }
                                   disabled={processando}
                                   aria-label={`Quantidade de ${item.nome}`}
-                                  className="w-full rounded border border-gray-200 px-1.5 py-1 text-center text-xs outline-none focus:border-[#5b9e31] disabled:bg-gray-100"
+                                  className="w-full rounded border border-gray-300 px-1.5 py-1 text-center text-xs outline-none focus:border-[#5b9e31] disabled:bg-gray-100 text-gray-800 placeholder:text-gray-500 bg-white"
                                 />
                               </td>
 

@@ -27,6 +27,7 @@ const criarTabelaItemPedido = `
     id_pedido INTEGER NOT NULL,
     id_prato INTEGER,
     nome_avulso TEXT,
+    item_estoque_id INTEGER REFERENCES itens(id),
     quantidade REAL NOT NULL CHECK(quantidade > 0),
     preco_unitario REAL NOT NULL,
     UNIQUE (id_pedido, id_prato),
@@ -230,6 +231,7 @@ export function initDatabase(): Database.Database {
       status TEXT NOT NULL DEFAULT 'aberto' CHECK(status IN ('aberto', 'fechado')),
       valor REAL NOT NULL DEFAULT 0 CHECK(valor >= 0),
       criado_em TEXT NOT NULL,
+      atendente_nome TEXT,
       fechado_por TEXT,
       fechado_em TEXT
     );

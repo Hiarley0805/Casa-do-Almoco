@@ -118,6 +118,15 @@ describe('ControladorDeCardapio', () => {
     expect(registro).toEqual({ preco: 0 })
   })
 
+  it('rejeita componentes com mais de três casas e preserva a composição numa edição inválida', () => {
+    const invalido = { ...base, componentes: [{ ...base.componentes[0], quantidade: 1.0001 }] }
+    expect(() => ControladorDeCardapio.criarPrato(invalido, ana)).toThrow('três casas decimais')
+    expect(ControladorDeCardapio.listarPratos()).toEqual([])
+    const criado = ControladorDeCardapio.criarPrato(base, ana)
+    expect(() => ControladorDeCardapio.atualizarPrato(criado.id, invalido, beto)).toThrow('três casas decimais')
+    expect(ControladorDeCardapio.buscarPorId(criado.id)).toEqual(criado)
+  })
+
   it('rejeita a criação sem componentes e mantém o prato ao tentar remover o último', () => {
     const semComponentes = { ...base, componentes: [] }
     expect(() => ControladorDeCardapio.criarPrato(semComponentes, ana)).toThrow('pelo menos um componente')
