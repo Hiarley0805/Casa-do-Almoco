@@ -118,6 +118,28 @@ describe('ControladorDeCardapio', () => {
     expect(registro).toEqual({ preco: 0 })
   })
 
+  it('rejeita a criação sem componentes e mantém o prato ao tentar remover o último', () => {
+    const semComponentes = { ...base, componentes: [] }
+    expect(() => ControladorDeCardapio.criarPrato(semComponentes, ana)).toThrow('pelo menos um componente')
+    expect(ControladorDeCardapio.listarPratos()).toEqual([])
+
+    const criado = ControladorDeCardapio.criarPrato(base, ana)
+    expect(() => ControladorDeCardapio.atualizarPrato(criado.id, semComponentes, beto))
+      .toThrow('pelo menos um componente')
+    expect(ControladorDeCardapio.buscarPorId(criado.id)).toEqual(criado)
+  })
+
+  it.each(['unid.', 'sacos', 'caixas'])('aceita apenas composição inteira em %s', (unidade) => {
+    db.prepare('INSERT INTO itens (id, nome, unidade, preco) VALUES (1, ?, ?, 5)').run('Insumo', unidade)
+    const componente = { itemId: 1, nome: 'Insumo', unidade, quantidade: 1 }
+    const fracionado = { ...base, componentes: [{ ...componente, quantidade: 0.5 }] }
+    expect(() => ControladorDeCardapio.criarPrato(fracionado, ana)).toThrow('inteiro')
+
+    const criado = ControladorDeCardapio.criarPrato({ ...base, componentes: [componente] }, ana)
+    expect(() => ControladorDeCardapio.atualizarPrato(criado.id, fracionado, beto)).toThrow('inteiro')
+    expect(ControladorDeCardapio.buscarPorId(criado.id)).toEqual(criado)
+  })
+
   it('cria prato com componentes e grava criador', () => {
     const p = ControladorDeCardapio.criarPrato(base, ana)
     expect(p.criadoPorId).toBe(ana)

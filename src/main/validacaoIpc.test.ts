@@ -124,11 +124,10 @@ describe('dados de pedidos', () => {
 })
 
 describe('dados de cardápio', () => {
-  const prato = { nome: 'Feijoada', preco: 30, componentes: [] }
   const ingrediente = { itemId: 1, nome: 'Feijão', quantidade: 100, unidade: 'g' }
+  const prato = { nome: 'Feijoada', preco: 30, componentes: [ingrediente] }
 
-  it('mantém pratos sem componentes e ignora preço enviado para ingrediente vinculado', () => {
-    expect(pratoIpc(prato)).toEqual(prato)
+  it('ignora o custo enviado para ingrediente vinculado e preserva zero explícito no legado', () => {
     expect(pratoIpc({ ...prato, componentes: [{ ...ingrediente, preco: 99 }] }).componentes)
       .toEqual([ingrediente])
     const legado = { nome: 'Feijão', quantidade: 100, unidade: 'g', preco: 0 }
@@ -138,6 +137,7 @@ describe('dados de cardápio', () => {
   it.each([
     { dados: null, mensagem: 'Dados da operação inválidos' },
     { dados: { ...prato, preco: '30' }, mensagem: 'O preço do prato' },
+    { dados: { ...prato, componentes: [] }, mensagem: 'pelo menos um componente' },
     { dados: { ...prato, componentes: {} }, mensagem: 'A lista de componentes é inválida' },
     { dados: { ...prato, componentes: [null] }, mensagem: 'Dados da operação inválidos' },
     { dados: { ...prato, componentes: [{ ...ingrediente, itemId: '1' }] }, mensagem: 'Identificador de ingrediente inválido' },

@@ -96,6 +96,7 @@ export function itensPedidoIpc(valor: unknown): ItemPedidoEntrada[] {
 export function pratoIpc(valor: unknown): NovoPratoInput {
   const { nome, preco, componentes } = registroIpc(valor)
   if (!Array.isArray(componentes)) throw new Error('A lista de componentes é inválida.')
+  if (componentes.length === 0) throw new Error('Adicione pelo menos um componente ao prato.')
 
   return {
     nome: textoIpc(nome, 'O nome do prato'),

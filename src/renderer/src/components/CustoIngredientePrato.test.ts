@@ -25,6 +25,11 @@ describe('componentes nos modais do Cardápio', () => {
       .toThrow(new Error('O componente "Feijão" já foi adicionado ao prato. Ajuste a quantidade do componente existente.'))
   })
 
+  it('bloqueia meio ovo no formulário antes do envio', () => {
+    const ovo = { itemId: 2, nome: 'Ovo', quantidade: '0,5', unidade: 'unid.' } as const
+    expect(() => validarComponentes([ovo])).toThrow('inteiro')
+  })
+
   it('edita a quantidade de um ingrediente legado sem reenviar o custo cadastrado', () => {
     const [componente] = validarComponentes([
       { id: '42', nome: 'Feijão', quantidade: '1,25', unidade: 'kg', preco: 12.5 }

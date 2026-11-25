@@ -1,4 +1,5 @@
 import { QueryCardapio } from '../../models/queryCardapio/queryCardapio'
+import { unidadeEstoqueValida, validarPrecisaoQtd } from '../../models/Unidade'
 import { QueryUsuario } from '../../models/queryUser/queryUsuario'
 import {
   UNIDADES_PERMITIDAS,
@@ -65,10 +66,10 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
     throw new Error('O preço do prato deve ter no máximo 2 casas decimais.')
   }
 
-  // Componentes (mínimo 0)
   if (!Array.isArray(dados.componentes)) {
     throw new Error('A lista de componentes é inválida.')
   }
+  if (dados.componentes.length === 0) throw new Error('Adicione pelo menos um componente ao prato.')
   const componentesEntrada = dados.componentes
   const vistos = new Set<string>()
   const componentes: PratoPersistir['componentes'] = []
@@ -87,6 +88,7 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
     if (!(UNIDADES_PERMITIDAS as readonly string[]).includes(c.unidade)) {
       throw new Error(`A unidade do componente "${nomeComp}" é inválida.`)
     }
+    if (unidadeEstoqueValida(c.unidade)) validarPrecisaoQtd(c.quantidade, c.unidade)
     if (c.itemId !== undefined && (!Number.isSafeInteger(c.itemId) || c.itemId <= 0)) {
       throw new Error(`O ingrediente "${nomeComp}" não foi encontrado no estoque.`)
     }
