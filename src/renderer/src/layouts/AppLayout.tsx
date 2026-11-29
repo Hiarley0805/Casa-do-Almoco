@@ -3,20 +3,17 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { NotificacaoItemData } from '../../../preload/index.d';
 import Sidebar from '../components/SideBar';
 
+import AvisoFalhaLeitura from '../components/AvisoFalhaLeitura';
+import { useLeituraIpc } from '../hooks/useLeituraIpc';
+
+const listarNotificacoes = () => window.api.listarNotificacoes();
+
 export default function AppLayout() {
-  const [notificacoes, setNotificacoes] = useState<NotificacaoItemData[]>([]);
+  const { valor: notificacoes, aplicarValor: setNotificacoes, erro, recarregar } =
+    useLeituraIpc<NotificacaoItemData[]>(listarNotificacoes, [], 'Não foi possível carregar os alertas de estoque.');
   const [alertaRecente, setAlertaRecente] = useState<NotificacaoItemData | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
-
-  useEffect(() => {
-    if (window.api?.listarNotificacoes) {
-      window.api
-        .listarNotificacoes()
-        .then(setNotificacoes)
-        .catch((erro) => console.error('Erro ao buscar notificações iniciais:', erro));
-    }
-  }, []);
 
   useEffect(() => {
     if (!window.api?.onNotificacaoItem) return;
@@ -36,7 +33,7 @@ export default function AppLayout() {
     });
 
     return cancelarInscricao;
-  }, []);
+  }, [setNotificacoes]);
 
   useEffect(() => {
     if (!alertaRecente) return;
@@ -95,6 +92,7 @@ export default function AppLayout() {
           </div>
         )}
 
+        {erro && <AvisoFalhaLeitura mensagem={erro} onTentarNovamente={recarregar} />}
         <Outlet />
       </main>
     </div>

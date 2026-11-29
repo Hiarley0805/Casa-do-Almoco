@@ -29,9 +29,15 @@ vi.mock('../../../main/database', async () => {
       atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE itens (
+      id INTEGER PRIMARY KEY, nome TEXT, categoria TEXT, unidade TEXT, preco REAL,
+      qtd_atual REAL, qtd_minima REAL, criado_em TEXT, atualizado_em TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS cardapio_componentes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       prato_id INTEGER NOT NULL REFERENCES cardapio_pratos(id) ON DELETE CASCADE,
+      item_id INTEGER REFERENCES itens(id),
       nome TEXT NOT NULL CHECK(length(trim(nome)) > 0),
       nome_normalizado TEXT NOT NULL,
       quantidade REAL NOT NULL CHECK(quantidade > 0),
@@ -63,7 +69,7 @@ let beto: number
 
 
 beforeEach(() => {
-  db.exec('DELETE FROM cardapio_componentes; DELETE FROM cardapio_pratos; DELETE FROM user')
+  db.exec('DELETE FROM cardapio_componentes; DELETE FROM cardapio_pratos; DELETE FROM itens; DELETE FROM user')
   const inserirUsuario = db.prepare(
     "INSERT INTO user (nome, email, senha, perfil) VALUES (?, ?, ?, ?)"
   )
@@ -72,6 +78,77 @@ beforeEach(() => {
 })
 
 describe('ControladorDeCardapio', () => {
+  it('grava o custo do estoque para ingrediente vinculado sem exigir preço manual', () => {
+    db.exec("INSERT INTO itens (id, nome, unidade, preco) VALUES (1, 'Feijão', 'kg', 12.5)")
+    const componente = { itemId: 1, nome: 'Feijão', quantidade: 200, unidade: 'g' }
+    const criado = ControladorDeCardapio.criarPrato({ ...base, componentes: [componente] }, ana)
+    expect(criado.componentes[0]).toMatchObject({ itemId: 1, preco: 12.5 })
+    expect(criado.preco).toBe(base.preco)
+
+    db.prepare('UPDATE itens SET preco = ? WHERE id = 1').run(0)
+    expect(ControladorDeCardapio.buscarPorId(criado.id)?.componentes[0].preco).toBe(12.5)
+    const editado = ControladorDeCardapio.atualizarPrato(criado.id, {
+      ...base, componentes: [{ ...componente, preco: 999 }]
+    }, beto)
+    expect(editado.componentes[0].preco).toBe(0)
+  })
+
+  it('preserva o custo de um componente legado quando a edição não envia preço', () => {
+    const criado = ControladorDeCardapio.criarPrato({
+      ...base, componentes: [{ ...base.componentes[0], preco: 6.5 }]
+    }, ana)
+    const atualizado = ControladorDeCardapio.atualizarPrato(criado.id, {
+      ...base, componentes: [{ nome: '  feijao ', quantidade: 300, unidade: 'g' }]
+    }, beto)
+    expect(atualizado.componentes[0]).toMatchObject({ quantidade: 300, preco: 6.5 })
+  })
+
+  it('grava zero quando a edição informa esse custo para um componente legado', () => {
+    const componente = { ...base.componentes[0], preco: 6.5 }
+    const criado = ControladorDeCardapio.criarPrato({ ...base, componentes: [componente] }, ana)
+    expect(criado.componentes[0].preco).toBe(6.5)
+
+    ControladorDeCardapio.atualizarPrato(criado.id, {
+      ...base, componentes: [{ ...componente, preco: 0 }]
+    }, beto)
+
+    const registro = db.prepare(
+      'SELECT preco FROM cardapio_componentes WHERE prato_id = ? AND nome = ? AND item_id IS NULL'
+    ).get(criado.id, componente.nome)
+    expect(registro).toEqual({ preco: 0 })
+  })
+
+  it('rejeita componentes com mais de três casas e preserva a composição numa edição inválida', () => {
+    const invalido = { ...base, componentes: [{ ...base.componentes[0], quantidade: 1.0001 }] }
+    expect(() => ControladorDeCardapio.criarPrato(invalido, ana)).toThrow('três casas decimais')
+    expect(ControladorDeCardapio.listarPratos()).toEqual([])
+    const criado = ControladorDeCardapio.criarPrato(base, ana)
+    expect(() => ControladorDeCardapio.atualizarPrato(criado.id, invalido, beto)).toThrow('três casas decimais')
+    expect(ControladorDeCardapio.buscarPorId(criado.id)).toEqual(criado)
+  })
+
+  it('rejeita a criação sem componentes e mantém o prato ao tentar remover o último', () => {
+    const semComponentes = { ...base, componentes: [] }
+    expect(() => ControladorDeCardapio.criarPrato(semComponentes, ana)).toThrow('pelo menos um componente')
+    expect(ControladorDeCardapio.listarPratos()).toEqual([])
+
+    const criado = ControladorDeCardapio.criarPrato(base, ana)
+    expect(() => ControladorDeCardapio.atualizarPrato(criado.id, semComponentes, beto))
+      .toThrow('pelo menos um componente')
+    expect(ControladorDeCardapio.buscarPorId(criado.id)).toEqual(criado)
+  })
+
+  it.each(['unid.', 'sacos', 'caixas'])('aceita apenas composição inteira em %s', (unidade) => {
+    db.prepare('INSERT INTO itens (id, nome, unidade, preco) VALUES (1, ?, ?, 5)').run('Insumo', unidade)
+    const componente = { itemId: 1, nome: 'Insumo', unidade, quantidade: 1 }
+    const fracionado = { ...base, componentes: [{ ...componente, quantidade: 0.5 }] }
+    expect(() => ControladorDeCardapio.criarPrato(fracionado, ana)).toThrow('inteiro')
+
+    const criado = ControladorDeCardapio.criarPrato({ ...base, componentes: [componente] }, ana)
+    expect(() => ControladorDeCardapio.atualizarPrato(criado.id, fracionado, beto)).toThrow('inteiro')
+    expect(ControladorDeCardapio.buscarPorId(criado.id)).toEqual(criado)
+  })
+
   it('cria prato com componentes e grava criador', () => {
     const p = ControladorDeCardapio.criarPrato(base, ana)
     expect(p.criadoPorId).toBe(ana)
@@ -84,7 +161,7 @@ describe('ControladorDeCardapio', () => {
   it('rejeita nome duplicado ignorando caixa, acento e espaços', () => {
     ControladorDeCardapio.criarPrato({ ...base, nome: 'Feijão' }, ana)
     expect(() => ControladorDeCardapio.criarPrato({ ...base, nome: '  FEIJAO ' }, ana)).toThrow(
-      'Já existe um prato com este nome.'
+      new Error('Já existe um prato com este nome. Edite o prato existente.')
     )
   })
 
@@ -111,7 +188,7 @@ describe('ControladorDeCardapio', () => {
     ).toThrow('inválida')
     expect(() =>
       ControladorDeCardapio.criarPrato({ ...base, componentes: [c, { ...c, nome: ' feijao ' }] }, ana)
-    ).toThrow('duplicado')
+    ).toThrow(new Error('O componente "feijao" já foi adicionado ao prato. Ajuste a quantidade do componente existente.'))
   })
 
   it('rejeita ator inexistente', () => {
@@ -130,7 +207,7 @@ describe('ControladorDeCardapio', () => {
     ControladorDeCardapio.criarPrato({ ...base, nome: 'A' }, ana)
     const b = ControladorDeCardapio.criarPrato({ ...base, nome: 'B' }, ana)
     expect(() => ControladorDeCardapio.atualizarPrato(b.id, { ...base, nome: 'a' }, ana)).toThrow(
-      'Já existe um prato com este nome.'
+      new Error('Já existe um prato com este nome. Edite o prato existente.')
     )
     expect(() => ControladorDeCardapio.atualizarPrato(b.id, { ...base, nome: 'B' }, ana)).not.toThrow()
   })

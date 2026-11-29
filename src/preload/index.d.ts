@@ -1,5 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { ItemPedidoEntrada, ItensDoPedido } from '../models/Pedido'
+import type { UnidadeEstoque } from '../models/Unidade'
 
 export type { ItemPedidoEntrada } from '../models/Pedido'
 
@@ -7,6 +8,7 @@ export interface ItemData {
   id: number
   nome: string
   categoria: string
+  unidade: UnidadeEstoque
   tipo?: string
   preco: number
   qtdAtual: number
@@ -19,6 +21,7 @@ export interface ItemData {
 export interface NovoItemInput {
   nome: string
   categoria: string
+  unidade?: UnidadeEstoque
   preco: number
   qtdMinima: number
   qtdAtual?: number
@@ -59,6 +62,7 @@ export interface PrimeiroUsuarioInput {
 
 export interface ComponentePratoData {
   id: number
+  itemId?: number
   nome: string
   quantidade: number
   unidade: string
@@ -79,6 +83,7 @@ export interface PratoData {
 }
 
 export interface ComponentePratoInput {
+  itemId?: number
   nome: string
   quantidade: number
   unidade: string
@@ -104,6 +109,7 @@ export interface PedidoData {
   criadoEm: Date | string
   fechadoEm?: Date | string | null
   fechadoPor?: string | null
+  usuarioNome?: string
 }
 
 export interface FechamentoPedidoData {
@@ -120,6 +126,7 @@ export interface CustomApi {
   criarItem: (dados: NovoItemInput) => Promise<ItemData>
   atualizarQuantidade: (id: number, novaQtd: number) => Promise<ItemData>
   atualizarPreco: (id: number, novoPreco: number) => Promise<ItemData>
+  atualizarUnidade: (id: number, unidade: UnidadeEstoque) => Promise<ItemData>
   removerItem: (id: number) => Promise<boolean>
   buscarItemPorId: (id: number) => Promise<ItemData | null>
   registrarEntrada: (id: number, quantidade: number) => Promise<ItemData>
@@ -141,7 +148,7 @@ export interface CustomApi {
   listarPedidosFechados: () => Promise<PedidoData[]>
   buscarPedidoPorId: (id: number) => Promise<PedidoData | null>
   buscarPedidoAbertoPorMesa: (mesa: number) => Promise<PedidoData | null>
-  criarPedido: (mesa: number, itens: ItemPedidoEntrada[]) => Promise<PedidoData>
+  criarPedido: (mesa: number, itens: ItemPedidoEntrada[], atendenteId?: number) => Promise<PedidoData>
   atualizarPedido: (idPedido: number, itens: ItemPedidoEntrada[]) => Promise<PedidoData>
   fecharPedido: (
     idPedido: number,

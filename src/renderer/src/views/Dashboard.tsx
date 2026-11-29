@@ -1,14 +1,17 @@
-import { useState, useEffect, useCallback } from 'react';
-import type { ItemData, NotificacaoItemData } from '../../../preload/index.d';
+import { useState, useEffect } from 'react';
+import type { ItemData } from '../../../preload/index.d';
 import DetalhesItemModal from '../components/DetalhesItemModal';
 
-function converterParaNotificacao(item: ItemData): NotificacaoItemData {
-  return {
-    ...item,
-    emAlerta: true,
-    flag: 'vermelha',
-    mensagem: `Alerta: "${item.nome}" está com estoque mínimo/crítico (${item.qtdAtual}/${item.qtdMinima}).`,
-  };
+import AvisoFalhaLeitura from '../components/AvisoFalhaLeitura';
+import { useLeituraIpc } from '../hooks/useLeituraIpc';
+
+async function lerDashboard() {
+  const [itens, notificacoes, ultimaAtualizacao] = await Promise.all([
+    window.api.listarItens(),
+    window.api.listarNotificacoes(),
+    window.api.obterUltimaAtualizacaoEstoque()
+  ]);
+  return { itens, notificacoes, ultimaAtualizacao };
 }
 
 type StatusAtualizacao = 'carregando' | 'ok' | 'erro';
@@ -38,75 +41,19 @@ function descreverUltimaAtualizacao(
 }
 
 export default function Dashboard() {
-  const [itens, setItens] = useState<ItemData[]>([]);
-  const [notificacoes, setNotificacoes] = useState<NotificacaoItemData[]>([]);
+  const {
+    valor: { itens, notificacoes, ultimaAtualizacao }, carregando, erro, recarregar: carregarDados
+  } = useLeituraIpc<Awaited<ReturnType<typeof lerDashboard>>>(
+    lerDashboard,
+    { itens: [], notificacoes: [], ultimaAtualizacao: null },
+    'Não foi possível atualizar os dados do dashboard.'
+  );
   const [itemSelecionado, setItemSelecionado] = useState<ItemData | null>(null);
-  const [ultimaAtualizacao, setUltimaAtualizacao] = useState<string | null>(null);
-  const [statusAtualizacao, setStatusAtualizacao] = useState<StatusAtualizacao>('carregando');
-
-  // Busca no banco a data/hora real da última alteração do estoque (MAX(atualizado_em)).
-  const carregarUltimaAtualizacao = useCallback(async () => {
-    if (!window.api?.obterUltimaAtualizacaoEstoque) {
-      setStatusAtualizacao((atual) => (atual === 'ok' ? atual : 'erro'));
-      return;
-    }
-    try {
-      const valor = await window.api.obterUltimaAtualizacaoEstoque();
-      setUltimaAtualizacao(valor);
-      setStatusAtualizacao('ok');
-    } catch (erro) {
-      console.error('Erro ao carregar a última atualização do estoque:', erro);
-      setStatusAtualizacao((atual) => (atual === 'ok' ? atual : 'erro'));
-    }
-  }, []);
-
-  // Carrega os itens e as notificações de alerta do controlador via IPC.
-  const carregarDados = useCallback(async () => {
-    try {
-      let listaItens: ItemData[] = [];
-      if (window.api?.listarItens) {
-        listaItens = await window.api.listarItens();
-        setItens(listaItens);
-      }
-
-      if (window.api?.listarNotificacoes) {
-        const alertas = await window.api.listarNotificacoes();
-        setNotificacoes(alertas);
-      } else {
-        setNotificacoes(
-          listaItens
-            .filter((item) => item.qtdAtual <= item.qtdMinima)
-            .map(converterParaNotificacao)
-        );
-      }
-
-      await carregarUltimaAtualizacao();
-    } catch (erro) {
-      console.error('Erro ao carregar dados do Dashboard:', erro);
-      // R1: se a carga falhar antes de buscar a data, não deixar o card preso em "Carregando..."
-      setStatusAtualizacao((atual) => (atual === 'carregando' ? 'erro' : atual));
-    }
-  }, [carregarUltimaAtualizacao]);
+  const statusAtualizacao = carregando ? 'carregando' : erro ? 'erro' : 'ok';
 
   useEffect(() => {
-    carregarDados();
+    return window.api?.onNotificacaoItem?.(() => { void carregarDados(); });
   }, [carregarDados]);
-
-  // Escuta em tempo real toda notificação redirecionada para a Dashboard
-  // quando ocorre alteração em algum item.
-  useEffect(() => {
-    if (!window.api?.onNotificacaoItem) return;
-
-    const cancelarInscricao = window.api.onNotificacaoItem((evento) => {
-      setNotificacoes(evento.notificacoes);
-      void carregarUltimaAtualizacao();
-      if (window.api?.listarItens) {
-        window.api.listarItens().then(setItens).catch(console.error);
-      }
-    });
-
-    return cancelarInscricao;
-  }, [carregarUltimaAtualizacao]);
 
   const totalItensCadastrados = itens.length;
   const descricaoAtualizacao = descreverUltimaAtualizacao(ultimaAtualizacao, statusAtualizacao);
@@ -115,7 +62,7 @@ export default function Dashboard() {
   const handleRegistrarEntrada = async (id: number, quantidade: number) => {
     try {
       const itemAtualizado = await window.api.registrarEntrada(id, quantidade);
-      await carregarDados();
+      void carregarDados();
 
       // Se foi reabastecido acima do mínimo, o alerta sai automaticamente da lista
       if (itemAtualizado.qtdAtual > itemAtualizado.qtdMinima) {
@@ -132,7 +79,7 @@ export default function Dashboard() {
   const handleRegistrarSaida = async (id: number, quantidade: number) => {
     try {
       const itemAtualizado = await window.api.registrarSaida(id, quantidade);
-      await carregarDados();
+      void carregarDados();
       setItemSelecionado(itemAtualizado);
     } catch (erro) {
       console.error('Erro ao registrar saída:', erro);
@@ -142,6 +89,7 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen w-full bg-gray-50 p-8 select-none">
+      {erro && <AvisoFalhaLeitura mensagem={erro} onTentarNovamente={carregarDados} />}
       {/* CABEÇALHO */}
       <div className="w-full">
         <h1 className="font-serif text-3xl font-bold tracking-wide text-gray-900">
@@ -301,13 +249,7 @@ export default function Dashboard() {
             <tbody className="divide-y divide-gray-100">
               {notificacoes.length > 0 ? (
                 notificacoes.map((item) => {
-                  const unidade =
-                    item.categoria === 'Carnes' ||
-                    item.categoria === 'Vegetais'
-                      ? 'kg'
-                      : item.categoria === 'Bebidas'
-                        ? 'unid.'
-                        : 'sacos';
+                  const unidade = item.unidade;
 
                   const rotuloAlerta =
                     item.qtdAtual === 0

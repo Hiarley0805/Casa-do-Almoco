@@ -1,5 +1,6 @@
 import { ItemModel, NovoItemDTO, Item } from '../../models/Item'
 import { QueryItem } from '../../models/queryItems/queryItem'
+import { arredondarQtd, unidadeEstoqueValida, unidadeLegada, validarPrecisaoQtd, type UnidadeEstoque } from '../../models/Unidade'
 import { NotificacaoItemDTO } from './itemControllersDto/ItemDTO'
 
 export type { NotificacaoItemDTO }
@@ -11,15 +12,6 @@ type OuvinteNotificacao = (
 
 const notificacoesAtivas = new Map<number, NotificacaoItemDTO>()
 const ouvintesNotificacao = new Set<OuvinteNotificacao>()
-
-function arredondarQtd(valor: number, casas = 3): number {
-  const fator = Math.pow(10, casas)
-  return Math.round(valor * fator) / fator
-}
-
-function categoriaAceitaDecimal(categoria: string): boolean {
-  return categoria === 'Carnes' || categoria === 'Vegetais';
-}
 
 function montarNotificacao(item: ItemModel): NotificacaoItemDTO {
   const qtdAtual = item.qtdAtual ?? item.qtd ?? 0
@@ -135,27 +127,28 @@ export const ControladorDeItem = {
   criarItem(dados: NovoItemDTO): ItemModel {
     const { nome, categoria, preco, qtdMinima, qtdAtual = 0 } = dados
 
-    if (!nome || !nome.trim()) {
+    if (typeof nome !== 'string' || !nome.trim()) {
       throw new Error('O nome do item é obrigatório.')
     }
-    if (!categoria || !categoria.trim()) {
+    if (typeof categoria !== 'string' || !categoria.trim()) {
       throw new Error('A categoria é obrigatória.')
     }
-    if (qtdMinima === undefined || qtdMinima === null || qtdMinima <= 0 || isNaN(qtdMinima)) {
+    const { unidade = unidadeLegada(categoria.trim()) } = dados
+    if (!unidadeEstoqueValida(unidade)) throw new Error('A unidade de estoque é inválida.')
+
+    const minima = Number.isFinite(qtdMinima) ? arredondarQtd(qtdMinima) : NaN
+    const atual = Number.isFinite(qtdAtual) ? arredondarQtd(qtdAtual) : NaN
+    if (!Number.isFinite(qtdMinima) || !Number.isFinite(minima) || minima <= 0) {
       throw new Error('A quantidade mínima deve ser maior que zero.')
     }
-    if (preco < 0 || isNaN(preco)) {
+    if (!Number.isFinite(preco) || preco < 0) {
       throw new Error('O preço não pode ser negativo.')
     }
-    if (!categoriaAceitaDecimal(categoria.trim()) && !Number.isInteger(qtdMinima)) {
-      throw new Error('Essa categoria não aceita quantidade decimal. Use um número inteiro.')
+    if (!Number.isFinite(qtdAtual) || !Number.isFinite(atual) || qtdAtual < 0) {
+      throw new Error('A quantidade atual deve ser um número maior ou igual a zero.')
     }
-
-    if (qtdAtual !== undefined && qtdAtual !== 0) {
-      if (!categoriaAceitaDecimal(categoria.trim()) && !Number.isInteger(qtdAtual)) {
-        throw new Error('Essa categoria não aceita quantidade decimal. Use um número inteiro.')
-      }
-    }
+    validarPrecisaoQtd(qtdMinima, unidade)
+    validarPrecisaoQtd(qtdAtual, unidade)
     if (this.jaExiste(nome.trim(), categoria.trim())) {
       throw new Error(`ITEM JÁ EXISTENTE! IMPEDIDO DUPLICIDADE. POR FAVOR, EDITE O ITEM EXISTENTE.`)
     }
@@ -163,9 +156,10 @@ export const ControladorDeItem = {
     const novoItem = QueryItem.inserirItem({
       nome: nome.trim(),
       categoria: categoria.trim(),
+      unidade,
       preco: preco || 0,
-      qtdAtual: qtdAtual || 0,
-      qtdMinima
+      qtdAtual: atual,
+      qtdMinima: minima
     })
     if (!novoItem) {
       throw new Error('Erro ao recuperar o item recém-criado.')
@@ -175,13 +169,9 @@ export const ControladorDeItem = {
   },
 
   atualizarQuantidade(id: number, novaQtd: number): ItemModel {
-    if (novaQtd < 0 || isNaN(novaQtd)) {
+    const qtd = Number.isFinite(novaQtd) ? arredondarQtd(novaQtd) : NaN
+    if (!Number.isFinite(novaQtd) || !Number.isFinite(qtd) || novaQtd < 0) {
       throw new Error('A quantidade não pode ser negativa.')
-    }
-
-    const itemAtual = this.buscarPorId(id)
-    if (!itemAtual) {
-      throw new Error('Item não encontrado.')
     }
 
     const itemAtualizado = QueryItem.atualizarQuantidade(id, novaQtd)
@@ -190,6 +180,14 @@ export const ControladorDeItem = {
     }
     this.notificacao(itemAtualizado)
     return itemAtualizado
+  },
+
+  atualizarUnidade(id: number, unidade: UnidadeEstoque): ItemModel {
+    if (!unidadeEstoqueValida(unidade)) throw new Error('A unidade de estoque é inválida.')
+    const atualizado = QueryItem.atualizarUnidade(id, unidade)
+    if (!atualizado) throw new Error('Item não encontrado.')
+    this.notificacao(atualizado)
+    return atualizado
   },
 
   atualizarPreco(id: number, novoPreco: number): ItemModel {
@@ -228,17 +226,10 @@ export const ControladorDeItem = {
       throw new Error('A quantidade deve ser maior que zero.')
     }
 
-    const item = this.buscarPorId(id)
-    if (!item) {
-      throw new Error('Item não encontrado.')
-    }
-    
-    if (!categoriaAceitaDecimal(item.categoria) && !Number.isInteger(qtd)) {
-      throw new Error('Essa categoria não aceita quantidade decimal. Use um número inteiro.')
-    }
-
-    const novoTotal = arredondarQtd(item.qtdAtual + qtd)
-    return this.atualizarQuantidade(id, novoTotal)
+    const item = QueryItem.movimentarQuantidade(id, quantidade)
+    if (!item) throw new Error('Item não encontrado.')
+    this.notificacao(item)
+    return item
   },
 
   registrarSaida(id: number, quantidade: number): ItemModel {
@@ -247,40 +238,24 @@ export const ControladorDeItem = {
       throw new Error('A quantidade deve ser maior que zero.')
     }
 
-    const item = this.buscarPorId(id)
-    if (!item) {
-      throw new Error('Item não encontrado.')
-    }
-
-    if (!categoriaAceitaDecimal(item.categoria) && !Number.isInteger(qtd)) {
-      throw new Error('Essa categoria não aceita quantidade decimal. Use um número inteiro.')
-    }
-
-    const novoTotal = arredondarQtd(item.qtdAtual - qtd)
-    if (novoTotal < 0) {
-      throw new Error('Quantidade insuficiente em estoque.')
-    }
-
-    return this.atualizarQuantidade(id, novoTotal)
+    const item = QueryItem.movimentarQuantidade(id, -quantidade)
+    if (!item) throw new Error('Item não encontrado.')
+    this.notificacao(item)
+    return item
   },
 
   removerItem(id: number): boolean {
-    const item = this.buscarPorId(id)
-    if (!item) {
-      throw new Error('Item não encontrado.')
+    try {
+      if (!QueryItem.removerItem(id)) throw new Error('Item não encontrado.')
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
+        throw new Error('Não é possível remover o item, pois está em uso.')
+      }
+      throw error
     }
-    if (item.qtdAtual > 0) {
-      throw new Error(
-        'Não é possível remover um item com estoque. Registre a saída de toda a quantidade antes de remover.'
-      )
-    }
-
-    const removido = QueryItem.removerItem(id)
-    if (removido) {
-      notificacoesAtivas.delete(id)
-      this.emitirNotificacao(null)
-    }
-    return removido
+    notificacoesAtivas.delete(id)
+    this.emitirNotificacao(null)
+    return true
   },
 
   // Mantido para compatibilidade com código anterior caso chamado como fábrica

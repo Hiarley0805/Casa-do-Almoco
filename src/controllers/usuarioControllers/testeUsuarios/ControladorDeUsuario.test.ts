@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDatabase } from '../../../main/database'
+import { QueryUsuario } from '../../../models/queryUser/queryUsuario'
 import { ControladorDeUsuario } from '../ControladorDeUsuario'
 
 vi.mock('../../../main/database', async () => {
@@ -230,6 +231,28 @@ describe('US3 - Regra Adicional (Autenticação)', () => {
     expect(() => ControladorDeUsuario.autenticar('ninguem@empresa.com', '1234')).toThrow(
       'E-mail ou senha inválidos'
     )
+  })
+
+  it('rejeita autenticação quando o hash armazenado está corrompido', () => {
+    const { id } = ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
+    getDatabase().prepare('UPDATE user SET senha = ? WHERE id_user = ?').run('scrypt$inválido$inválido', id)
+    expect(() => ControladorDeUsuario.autenticar(dono.email, dono.senha))
+      .toThrow('E-mail ou senha inválidos')
+  })
+
+  it.each([null, '', 123])('rejeita autenticação com hash armazenado inválido (%s)', (senha) => {
+    const { id } = ControladorDeUsuario.criarUsuario({ ...dono, perfil: 'Dono' })
+    // Simula a leitura de uma linha legada fora da restrição NOT NULL do schema atual.
+    const busca = vi.spyOn(QueryUsuario, 'buscarLinhaPorEmail').mockImplementationOnce(() =>
+      getDatabase().prepare('SELECT id_user, nome, email, ? AS senha, perfil FROM user WHERE id_user = ?')
+        .get(senha, id) as ReturnType<typeof QueryUsuario.buscarLinhaPorEmail>
+    )
+    try {
+      expect(() => ControladorDeUsuario.autenticar(dono.email, dono.senha))
+        .toThrow('E-mail ou senha inválidos.')
+    } finally {
+      busca.mockRestore()
+    }
   })
 
   it('atualizar só o e-mail mantém a senha antiga', () => {

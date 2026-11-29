@@ -3,6 +3,7 @@ import { app } from 'electron'
 import { join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { normalizarNomeCardapio } from '../models/Prato'
+import { unidadeLegada } from '../models/Unidade'
 
 let dbInstance: Database.Database | null = null
 
@@ -26,13 +27,16 @@ const criarTabelaItemPedido = `
     id_pedido INTEGER NOT NULL,
     id_prato INTEGER,
     nome_avulso TEXT,
+    item_estoque_id INTEGER REFERENCES itens(id),
     quantidade REAL NOT NULL CHECK(quantidade > 0),
     preco_unitario REAL NOT NULL,
     UNIQUE (id_pedido, id_prato),
     CHECK (
       (id_prato IS NOT NULL AND nome_avulso IS NULL)
       OR (id_prato IS NULL AND nome_avulso IS NOT NULL
-          AND length(trim(nome_avulso)) > 2 AND preco_unitario >= 0)
+          AND length(trim(nome_avulso)) > 0
+          AND (item_estoque_id IS NOT NULL OR length(trim(nome_avulso)) > 2)
+          AND preco_unitario >= 0)
     ),
     FOREIGN KEY (id_pedido) REFERENCES pedido(id_pedido) ON DELETE CASCADE,
     FOREIGN KEY (id_prato) REFERENCES cardapio_pratos(id)
@@ -70,6 +74,30 @@ function migrarSchemaItemPedido(db: Database.Database): void {
   }).immediate()
 }
 
+function migrarUnidadeEstoque(db: Database.Database): void {
+  db.transaction(() => {
+    const colunas = db.pragma('table_info(itens)') as { name: string }[]
+    if (colunas.some(({ name }) => name === 'unidade')) return
+
+    db.exec("ALTER TABLE itens ADD COLUMN unidade TEXT NOT NULL DEFAULT 'unid.'")
+    const categorias = db.prepare('SELECT DISTINCT categoria FROM itens').all() as { categoria: string }[]
+    const atualizar = db.prepare('UPDATE itens SET unidade = ? WHERE categoria = ? AND unidade <> ?')
+    for (const { categoria } of categorias) {
+      const unidade = unidadeLegada(categoria)
+      atualizar.run(unidade, categoria, unidade)
+    }
+
+    const componentes = db.pragma('table_info(cardapio_componentes)') as { name: string }[]
+    if (['item_id', 'unidade'].every((coluna) => componentes.some(({ name }) => name === coluna))) {
+      // Os vínculos da migração anterior gravavam 'unid.' inclusive para insumos contados em sacos.
+      db.exec(`
+        UPDATE cardapio_componentes SET unidade = 'sacos'
+        WHERE unidade = 'unid.' AND item_id IN (SELECT id FROM itens WHERE unidade = 'sacos');
+      `)
+    }
+  }).immediate()
+}
+
 function atualizarSchemaCardapio(db: Database.Database): void {
   db.transaction(() => {
     const colunasPrato = db.pragma('table_info(cardapio_pratos)') as { name: string }[]
@@ -104,7 +132,7 @@ function atualizarSchemaCardapio(db: Database.Database): void {
       db.exec(`
         INSERT INTO cardapio_componentes (id, prato_id, item_id, nome, quantidade, unidade, preco)
         SELECT c.id, c.prato_id, i.id, COALESCE(i.nome, 'Item #' || c.item_id), c.quantidade,
-               CASE WHEN i.categoria IN ('Carnes', 'Vegetais') THEN 'kg' ELSE 'unid.' END,
+               COALESCE(i.unidade, 'unid.'),
                COALESCE(i.preco, 0)
         FROM cardapio_componentes_anterior c LEFT JOIN itens i ON i.id = c.item_id;
         DROP TABLE cardapio_componentes_anterior;
@@ -155,6 +183,7 @@ export function initDatabase(): Database.Database {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       nome TEXT NOT NULL,
       categoria TEXT NOT NULL,
+      unidade TEXT NOT NULL DEFAULT 'unid.',
       preco REAL NOT NULL DEFAULT 0.0 CHECK(preco >= 0),
       qtd_atual REAL NOT NULL DEFAULT 0.0 CHECK(qtd_atual >= 0),
       qtd_minima REAL NOT NULL CHECK(qtd_minima > 0),
@@ -204,6 +233,7 @@ export function initDatabase(): Database.Database {
       status TEXT NOT NULL DEFAULT 'aberto' CHECK(status IN ('aberto', 'fechado')),
       valor REAL NOT NULL DEFAULT 0 CHECK(valor >= 0),
       criado_em TEXT NOT NULL,
+      atendente_nome TEXT,
       fechado_por TEXT,
       fechado_em TEXT
     );
@@ -229,6 +259,7 @@ export function initDatabase(): Database.Database {
     END;
   `)
   migrarSchemaItemPedido(db)
+  migrarUnidadeEstoque(db)
   atualizarSchemaCardapio(db)
 
   /*

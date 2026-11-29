@@ -1,7 +1,9 @@
 import { QueryCardapio } from '../../models/queryCardapio/queryCardapio'
+import { unidadeEstoqueValida, validarPrecisaoQtd, validarCasasDecimaisQtd } from '../../models/Unidade'
 import { QueryUsuario } from '../../models/queryUser/queryUsuario'
 import {
   UNIDADES_PERMITIDAS,
+  mensagemComponenteDuplicado,
   normalizarNomeCardapio,
   type AtorAuditoria,
   type NovoPratoInput,
@@ -10,6 +12,7 @@ import {
 } from '../../models/Prato'
 
 const NOME_MAX = 100
+const MENSAGEM_PRATO_DUPLICADO = 'Já existe um prato com este nome. Edite o prato existente.'
 
 /** Nome para exibição: trim + colapsa espaços, preservando caixa e acentos. */
 function limparNome(texto: unknown): string {
@@ -63,10 +66,10 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
     throw new Error('O preço do prato deve ter no máximo 2 casas decimais.')
   }
 
-  // Componentes (mínimo 0)
   if (!Array.isArray(dados.componentes)) {
     throw new Error('A lista de componentes é inválida.')
   }
+  if (dados.componentes.length === 0) throw new Error('Adicione pelo menos um componente ao prato.')
   const componentesEntrada = dados.componentes
   const vistos = new Set<string>()
   const componentes: PratoPersistir['componentes'] = []
@@ -85,24 +88,31 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
     if (!(UNIDADES_PERMITIDAS as readonly string[]).includes(c.unidade)) {
       throw new Error(`A unidade do componente "${nomeComp}" é inválida.`)
     }
+    validarCasasDecimaisQtd(c.quantidade)
+    if (unidadeEstoqueValida(c.unidade)) validarPrecisaoQtd(c.quantidade, c.unidade)
+    if (c.itemId !== undefined && (!Number.isSafeInteger(c.itemId) || c.itemId <= 0)) {
+      throw new Error(`O ingrediente "${nomeComp}" não foi encontrado no estoque.`)
+    }
 
-    const precoComp = c.preco === undefined ? 0 : c.preco
-    if (typeof precoComp !== 'number' || !Number.isFinite(precoComp) || precoComp < 0) {
+    const precoComp = c.itemId === undefined ? c.preco : undefined
+    if (precoComp !== undefined &&
+        (typeof precoComp !== 'number' || !Number.isFinite(precoComp) || precoComp < 0)) {
       throw new Error(`O preço do componente "${nomeComp}" é inválido.`)
     }
 
     const chave = normalizarNomeCardapio(nomeComp)
     if (vistos.has(chave)) {
-      throw new Error(`O componente "${nomeComp}" está duplicado neste prato.`)
+      throw new Error(mensagemComponenteDuplicado(nomeComp))
     }
     vistos.add(chave)
 
     componentes.push({
+      itemId: c.itemId,
       nome: nomeComp,
       nomeNormalizado: chave,
       quantidade: c.quantidade,
       unidade: c.unidade,
-      preco: arredondar2(precoComp)
+      preco: precoComp === undefined ? undefined : arredondar2(precoComp)
     })
   }
 
@@ -118,7 +128,7 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
 function traduzirErroUnico(error: unknown): never {
   const codigo = (error as { code?: string } | null)?.code
   if (codigo === 'SQLITE_CONSTRAINT_UNIQUE') {
-    throw new Error('Já existe um prato com este nome.')
+    throw new Error(MENSAGEM_PRATO_DUPLICADO)
   }
   throw error
 }
@@ -137,7 +147,7 @@ export const ControladorDeCardapio = {
     const prato = validarEMontar(dados)
 
     if (QueryCardapio.nomeEmUso(prato.nomeNormalizado)) {
-      throw new Error('Já existe um prato com este nome.')
+      throw new Error(MENSAGEM_PRATO_DUPLICADO)
     }
 
     try {
@@ -157,7 +167,7 @@ export const ControladorDeCardapio = {
 
     const prato = validarEMontar(dados)
     if (QueryCardapio.nomeEmUso(prato.nomeNormalizado, pratoId)) {
-      throw new Error('Já existe um prato com este nome.')
+      throw new Error(MENSAGEM_PRATO_DUPLICADO)
     }
 
     try {
@@ -174,6 +184,13 @@ export const ControladorDeCardapio = {
     if (!QueryCardapio.buscarPratoPorId(pratoId)) {
       throw new Error('Prato não encontrado.')
     }
-    return QueryCardapio.removerPrato(pratoId)
+    try {
+      return QueryCardapio.removerPrato(pratoId)
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
+        throw new Error('Não é possível remover o prato, pois está em uso em um pedido aberto ou no histórico.')
+      }
+      throw error
+    }
   }
 }

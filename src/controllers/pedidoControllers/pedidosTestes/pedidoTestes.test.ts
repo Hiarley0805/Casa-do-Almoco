@@ -8,7 +8,10 @@ vi.mock('electron', () => ({ app: { getPath: () => caminhoBanco } }))
 import { ControladorDePedido } from '../ControladorDePedido'
 import { ControladorDeItem } from '../../itemControllers/ControladorDeItem'
 import { ControladorDeCardapio } from '../../cardapioControllers/ControladorDeCardapio'
+import { ControladorDeUsuario } from '../../usuarioControllers/ControladorDeUsuario'
 import { getDatabase, initDatabase } from '../../../main/database'
+import type { ComponentePratoInput, NovoPratoInput, PratoModel } from '../../../models/Prato'
+import type { ItemModel } from '../../../models/Item'
 
 const caminhoBanco = mkdtempSync(join(tmpdir(), 'casa-do-almoco-pedidos-'))
 
@@ -87,6 +90,178 @@ describe('US6 - Controlador de Pedido', () => {
     refriId = seeded.refrigerante.id
     pratoCarneId = seeded.pratoCarneId
     pratoRefriId = seeded.pratoRefriId
+  })
+
+  it('persiste o atendente da criação após editar, fechar, consultar e remover o usuário', () => {
+    const db = getDatabase()
+    const idAtendente = Number(db.prepare('INSERT INTO user (nome, email, senha) VALUES (?, ?, ?)')
+      .run('Ana Atendente', 'ana-atendente@example.com', 'hash').lastInsertRowid)
+    const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 1 }], idAtendente)
+    const id = obterIdPedido(pedido)
+    expect(pedido.usuarioNome).toBe('Ana Atendente')
+    expect(ControladorDePedido.atualizarPedido(id, [{ pratoId: pratoRefriId, quantidade: 2 }]).usuarioNome)
+      .toBe('Ana Atendente')
+    ControladorDePedido.fecharPedido(id, 1)
+    ControladorDeUsuario.removerUsuario(idAtendente)
+    expect(db.prepare('SELECT atendente_nome FROM pedido WHERE id_pedido = ?').get(id))
+      .toEqual({ atendente_nome: 'Ana Atendente' })
+    expect(ControladorDePedido.buscarPorId(id)?.usuarioNome).toBe('Ana Atendente')
+    expect(ControladorDePedido.listarFechados()[0].usuarioNome).toBe('Ana Atendente')
+  })
+
+  it('rejeita um atendente inexistente antes de persistir o pedido', () => {
+    expect(() => ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 1 }], 999999))
+      .toThrow('Atendente não encontrado')
+    expect(ControladorDePedido.listarAbertos()).toEqual([])
+  })
+
+  it('edita avulso vinculado e soma seu consumo ao do prato sem apagar o item do estoque', () => {
+    const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 2 }])
+    const id = obterIdPedido(pedido)
+    const avulso = { pratoId: null, itemId: refriId, nome: 'Nome enviado', quantidade: 3, precoUnitario: 5 } as const
+    const atualizado = ControladorDePedido.atualizarPedido(id, [
+      { pratoId: pratoRefriId, quantidade: 2 }, avulso
+    ])
+    expect(atualizado.itens[1]).toMatchObject({ itemId: refriId, nome: 'Refrigerante Lata', quantidade: 3 })
+    expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+    const fechado = ControladorDePedido.fecharPedido(id, 1).pedido
+    expect(fechado.valor).toBe(31)
+    expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(7)
+    expect(ControladorDePedido.listarFechados()[0].itens[1].itemId).toBe(refriId)
+    expect(() => ControladorDePedido.fecharPedido(id, 1)).toThrow('já foi fechado')
+    expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(7)
+  })
+
+  it('rejeita avulso vinculado inexistente ou fracionado em unidades inteiras', () => {
+    for (const entrada of [
+      { itemId: 999999, quantidade: 1 }, { itemId: refriId, quantidade: 0.5 }
+    ]) {
+      expect(() => ControladorDePedido.criarPedido(1, [
+        { ...entrada, nome: 'Refrigerante Lata', precoUnitario: 5 }
+      ])).toThrow()
+    }
+    expect(ControladorDePedido.listarAbertos()).toEqual([])
+  })
+
+  it('bloqueia alteração de unidade e exclusão do avulso em uso sem perder o vínculo', () => {
+    const item = ControladorDeItem.criarItem({
+      nome: 'Extra', categoria: 'Bebidas', unidade: 'L', preco: 5, qtdAtual: 1, qtdMinima: 0.1
+    })
+    const pedido = ControladorDePedido.criarPedido(1, [
+      { itemId: item.id, nome: item.nome, quantidade: 1, precoUnitario: 5 }
+    ])
+    expect(() => ControladorDeItem.atualizarUnidade(item.id, 'ml')).toThrow('vinculado a pedidos')
+    ControladorDePedido.fecharPedido(obterIdPedido(pedido), 1)
+    expect(() => ControladorDeItem.removerItem(item.id)).toThrow('em uso em um pedido ou no histórico')
+    expect(ControladorDeItem.buscarPorId(item.id)?.qtdAtual).toBe(0)
+  })
+
+  it('valida todos os consumos do avulso e dos pratos antes de baixar qualquer saldo', () => {
+    const pedido = ControladorDePedido.criarPedido(1, [
+      { pratoId: pratoRefriId, quantidade: 2 },
+      { itemId: refriId, nome: 'Refrigerante Lata', quantidade: 11, precoUnitario: 5 },
+      { pratoId: pratoCarneId, quantidade: 1 }
+    ])
+    const id = obterIdPedido(pedido)
+    expect(() => ControladorDePedido.fecharPedido(id, 1)).toThrow('Estoque insuficiente')
+    expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+    expect(ControladorDeItem.buscarPorId(carneId)?.qtdAtual).toBe(10)
+    expect(ControladorDePedido.buscarPorId(id)?.status).toBe('aberto')
+    expect(getDatabase().prepare('SELECT id FROM financeiro WHERE pedido_id = ?').all(id)).toEqual([])
+  })
+
+  it('desfaz também a baixa de avulso vinculado quando o financeiro falha', () => {
+    const pedido = ControladorDePedido.criarPedido(1, [
+      { itemId: refriId, nome: 'Refrigerante Lata', quantidade: 1, precoUnitario: 5 }
+    ])
+    const db = getDatabase()
+    db.exec("CREATE TRIGGER falha_receita_avulso BEFORE INSERT ON financeiro BEGIN SELECT RAISE(ABORT, 'Falha'); END")
+    try {
+      expect(() => ControladorDePedido.fecharPedido(obterIdPedido(pedido), 1)).toThrow('Nenhuma alteração')
+      expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+      expect(ControladorDePedido.buscarPorId(obterIdPedido(pedido))?.status).toBe('aberto')
+    } finally {
+      db.exec('DROP TRIGGER falha_receita_avulso')
+    }
+  })
+
+  it('rejeita precisão superior a três casas na criação e mantém o pedido numa edição inválida', () => {
+    expect(() => ControladorDePedido.criarPedido(1, [{ pratoId: pratoCarneId, quantidade: 1.0001 }]))
+      .toThrow('três casas decimais')
+    expect(ControladorDePedido.listarAbertos()).toEqual([])
+    const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: pratoCarneId, quantidade: 1 }])
+    expect(() => ControladorDePedido.atualizarPedido(obterIdPedido(pedido), [
+      { itemId: carneId, nome: 'Picanha', quantidade: 0.0009, precoUnitario: 80 }
+    ])).toThrow('três casas decimais')
+    expect(ControladorDePedido.buscarPorId(obterIdPedido(pedido))).toEqual(pedido)
+  })
+
+  it('migra unidades de estoque mantendo o significado dos saldos legados', () => {
+    const arroz = ControladorDeItem.criarItem({
+      nome: 'Arroz Branco', categoria: 'Alimentos Não Perecíveis', preco: 10, qtdMinima: 1, qtdAtual: 7
+    })
+    const prato = ControladorDeCardapio.criarPrato({
+      nome: 'Arroz', preco: 12, componentes: [{ nome: arroz.nome, quantidade: 1, unidade: 'unid.' }]
+    }, 1)
+    const db = getDatabase()
+    db.prepare('UPDATE cardapio_componentes SET item_id = ? WHERE prato_id = ?').run(arroz.id, prato.id)
+    db.exec('ALTER TABLE itens DROP COLUMN unidade')
+
+    initDatabase()
+    expect(ControladorDeItem.buscarPorId(carneId)?.unidade).toBe('kg')
+    expect(ControladorDeItem.buscarPorId(refriId)?.unidade).toBe('unid.')
+    expect(ControladorDeItem.buscarPorId(arroz.id)).toMatchObject({ unidade: 'sacos', qtdAtual: 7 })
+    expect(ControladorDeCardapio.buscarPorId(prato.id)?.componentes[0].unidade).toBe('sacos')
+    ControladorDeCardapio.removerPrato(pratoRefriId)
+    ControladorDeItem.atualizarUnidade(refriId, 'caixas')
+    initDatabase()
+    expect(ControladorDeItem.buscarPorId(refriId)?.unidade).toBe('caixas')
+    expect(db.pragma('foreign_key_check')).toEqual([])
+  })
+
+  it('bloqueia a exclusão de ingrediente usado por ID ou por nome legado', () => {
+    const ingrediente = ControladorDeItem.criarItem({
+      nome: 'Farinha', categoria: 'Alimentos Não Perecíveis', unidade: 'kg', preco: 5, qtdMinima: 1
+    })
+    const prato = ControladorDeCardapio.criarPrato({
+      nome: 'Farofa', preco: 12,
+      componentes: [{ itemId: ingrediente.id, nome: 'Farinha de trigo', quantidade: 500, unidade: 'g' }]
+    }, 1)
+    ControladorDeItem.atualizarQuantidade(carneId, 0)
+
+    for (const id of [ingrediente.id, carneId]) {
+      expect(() => ControladorDeItem.removerItem(id)).toThrow('está em uso no cardápio')
+      expect(ControladorDeItem.buscarPorId(id)).not.toBeNull()
+    }
+    expect(() => ControladorDeItem.atualizarUnidade(ingrediente.id, 'sacos')).toThrow('medidas incompatíveis')
+
+    ControladorDeCardapio.removerPrato(prato.id)
+    expect(ControladorDeItem.removerItem(ingrediente.id)).toBe(true)
+  })
+
+  it('protege pratos referenciados em pedidos abertos e no histórico', () => {
+    const pedido = ControladorDePedido.criarPedido(6, [{ pratoId: pratoRefriId, quantidade: 1 }])
+    const id = obterIdPedido(pedido)
+    expect(() => ControladorDeCardapio.removerPrato(pratoRefriId)).toThrow('está em uso em um pedido aberto')
+    ControladorDePedido.fecharPedido(id, 1)
+    expect(() => ControladorDeCardapio.removerPrato(pratoRefriId)).toThrow('no histórico')
+    expect(ControladorDePedido.buscarPorId(id)?.itens[0].nome).toBe('Refrigerante')
+  })
+
+  it('preserva pedidos, responsável histórico e receita quando um funcionário é removido', () => {
+    const db = getDatabase()
+    const funcionario = Number(db.prepare(
+      "INSERT INTO user (nome, email, senha) VALUES ('Atendente', 'atendente@example.com', 'hash-de-teste')"
+    ).run().lastInsertRowid)
+    const pedido = ControladorDePedido.criarPedido(6, [{ pratoId: pratoRefriId, quantidade: 1 }])
+    const fechado = ControladorDePedido.fecharPedido(obterIdPedido(pedido), funcionario).pedido
+    const aberto = ControladorDePedido.criarPedido(7, [{ pratoId: pratoRefriId, quantidade: 1 }])
+
+    expect(ControladorDeUsuario.removerUsuario(funcionario)).toBe(true)
+    expect(ControladorDePedido.buscarPorId(obterIdPedido(fechado))?.fechadoPor).toBe(String(funcionario))
+    expect(db.prepare('SELECT valor FROM financeiro WHERE pedido_id = ?').get(fechado.id)).toEqual({ valor: 8 })
+    expect(ControladorDePedido.fecharPedido(obterIdPedido(aberto), 1).pedido.status).toBe('fechado')
+    expect(db.pragma('foreign_key_check')).toEqual([])
   })
 
   it('migra item_pedido preservando linhas, chaves, sequência, índices e triggers', () => {
@@ -229,10 +404,171 @@ describe('US6 - Controlador de Pedido', () => {
       ).toThrow('Informe uma quantidade válida')
     })
 
-    it('rejeita quantidade decimal para prato que não aceita decimal', () => {
+    it('rejeita porções que exigem uma fração de refrigerante', () => {
       expect(() =>
         ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 1.5 }])
-      ).toThrow('não aceita quantidade decimal')
+      ).toThrow('O consumo de "Refrigerante Lata" deve ser inteiro')
+    })
+  })
+
+  describe('Precisão do consumo convertido', () => {
+    function cadastrarReceitaEmGramas(gramas: number): { insumo: ItemModel; entrada: NovoPratoInput; prato: PratoModel } {
+      const insumo = ControladorDeItem.criarItem({
+        nome: 'Farinha fina', categoria: 'Alimentos Não Perecíveis', unidade: 'kg',
+        preco: 10, qtdAtual: 1, qtdMinima: 0.1
+      })
+      const entrada = {
+        nome: 'Pequena porção', preco: 10,
+        componentes: [{ itemId: insumo.id, nome: insumo.nome, unidade: 'g', quantidade: gramas }]
+      }
+      const prato = ControladorDeCardapio.criarPrato(entrada, 1)
+      return { insumo, entrada, prato }
+    }
+
+    it.each([0.5, 0.999])('rejeita %s porção de 1 g antes de persistir qualquer linha', (quantidade) => {
+      const { insumo, prato } = cadastrarReceitaEmGramas(1)
+      expect(() => ControladorDePedido.criarPedido(1, [
+        { pratoId: pratoRefriId, quantidade: 1 }, { pratoId: prato.id, quantidade }
+      ])).toThrow('três casas decimais')
+      expect(ControladorDePedido.listarAbertos()).toEqual([])
+      expect(getDatabase().prepare('SELECT * FROM item_pedido').all()).toEqual([])
+      expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(1)
+      expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+    })
+
+    it.each([
+      { gramas: 2, quantidade: 0.5, saldo: 0.999 },
+      { gramas: 1, quantidade: 1, saldo: 0.999 },
+      { gramas: 100, quantidade: 0.3, saldo: 0.97 }
+    ])('baixa exatamente $gramas g vezes $quantidade porção quando representável', ({ gramas, quantidade, saldo }) => {
+      const { insumo, prato } = cadastrarReceitaEmGramas(gramas)
+      const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: prato.id, quantidade }])
+      ControladorDePedido.fecharPedido(obterIdPedido(pedido), 1)
+      expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(saldo)
+    })
+
+    it('preserva o pedido e seus itens quando uma edição exige consumo não representável', () => {
+      const { insumo, prato } = cadastrarReceitaEmGramas(1)
+      const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 1 }])
+      const id = obterIdPedido(pedido)
+      expect(() => ControladorDePedido.atualizarPedido(id, [
+        { pratoId: pratoRefriId, quantidade: 2 }, { pratoId: prato.id, quantidade: 0.5 }
+      ])).toThrow('três casas decimais')
+      expect(ControladorDePedido.buscarPorId(id)).toEqual(pedido)
+      expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(1)
+      expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+    })
+
+    it('revalida a precisão ao fechar e preserva estoque, status e financeiro se a receita mudou', () => {
+      const { insumo, entrada, prato } = cadastrarReceitaEmGramas(2)
+      const pedido = ControladorDePedido.criarPedido(1, [
+        { itemId: refriId, nome: 'Refrigerante Lata', quantidade: 1, precoUnitario: 5 },
+        { pratoId: prato.id, quantidade: 0.5 }
+      ])
+      const id = obterIdPedido(pedido)
+      ControladorDeCardapio.atualizarPrato(prato.id, {
+        ...entrada, componentes: [{ ...entrada.componentes[0], quantidade: 1 }]
+      }, 1)
+      expect(() => ControladorDePedido.fecharPedido(id, 1)).toThrow('três casas decimais')
+      expect(ControladorDePedido.buscarPorId(id)).toEqual(pedido)
+      expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(1)
+      expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(12)
+      expect(getDatabase().prepare('SELECT * FROM financeiro WHERE pedido_id = ?').all(id)).toEqual([])
+    })
+  })
+
+  it('cria e fecha pedido com o nome curto do cadastro, ignorando o nome enviado para o vínculo', () => {
+    const insumo = ControladorDeItem.criarItem({
+      nome: 'Pó', categoria: 'Alimentos Não Perecíveis', unidade: 'kg',
+      preco: 10, qtdAtual: 1, qtdMinima: 0.1
+    })
+    const pedido = ControladorDePedido.criarPedido(1, [
+      { itemId: insumo.id, nome: '', quantidade: 0.125, precoUnitario: 10 }
+    ])
+    const id = obterIdPedido(pedido)
+    expect(pedido.itens[0]).toMatchObject({ itemId: insumo.id, nome: 'Pó' })
+    expect(getDatabase().prepare('SELECT nome_avulso, item_estoque_id FROM item_pedido WHERE id_pedido = ?').get(id))
+      .toEqual({ nome_avulso: 'Pó', item_estoque_id: insumo.id })
+    expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(1)
+    const fechado = ControladorDePedido.fecharPedido(id, 1).pedido
+    expect(fechado.itens[0].nome).toBe('Pó')
+    expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(0.875)
+    expect(fechado.valor).toBe(1.25)
+  })
+
+  it('mantém no SQLite a rejeição de nomes curtos livres e nomes vazios vinculados', () => {
+    const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: pratoRefriId, quantidade: 1 }])
+    const inserir = getDatabase().prepare(`
+      INSERT INTO item_pedido (id_pedido, id_prato, item_estoque_id, nome_avulso, quantidade, preco_unitario)
+      VALUES (?, NULL, ?, ?, 1, 5)
+    `)
+    expect(() => inserir.run(obterIdPedido(pedido), null, 'Pó')).toThrow('CHECK')
+    expect(() => inserir.run(obterIdPedido(pedido), refriId, '  ')).toThrow('CHECK')
+    expect(ControladorDePedido.buscarPorId(obterIdPedido(pedido))).toEqual(pedido)
+  })
+
+  describe('Consumo da composição por quantidade de porções', () => {
+    function cadastrarReceita(ovos: number, farinhaKg: number) {
+      const componentes: ComponentePratoInput[] = []
+      if (ovos > 0) {
+        const ovo = ControladorDeItem.criarItem({
+          nome: 'Ovo', categoria: 'Alimentos Não Perecíveis', unidade: 'unid.',
+          preco: 1, qtdAtual: 10, qtdMinima: 1
+        })
+        componentes.push({ itemId: ovo.id, nome: ovo.nome, unidade: ovo.unidade, quantidade: ovos })
+      }
+      if (farinhaKg > 0) {
+        const farinha = ControladorDeItem.criarItem({
+          nome: 'Farinha', categoria: 'Alimentos Não Perecíveis', unidade: 'kg',
+          preco: 5, qtdAtual: 1, qtdMinima: 0.1
+        })
+        componentes.push({ itemId: farinha.id, nome: farinha.nome, unidade: farinha.unidade, quantidade: farinhaKg })
+      }
+      return ControladorDeCardapio.criarPrato({ nome: 'Porção', preco: 10, componentes }, 1)
+    }
+
+    it.each([0, 0.1])('rejeita meia porção com um ovo, mesmo com %s kg de farinha', (farinhaKg) => {
+      const prato = cadastrarReceita(1, farinhaKg)
+      expect(() => ControladorDePedido.criarPedido(1, [{ pratoId: prato.id, quantidade: 0.5 }]))
+        .toThrow('O consumo de "Ovo" deve ser inteiro')
+      expect(ControladorDePedido.listarAbertos()).toEqual([])
+    })
+
+    it.each([
+      { ovos: 2, farinha: 0, porcoes: 0.5 },
+      { ovos: 1, farinha: 0, porcoes: 2 },
+      { ovos: 0, farinha: 0.1, porcoes: 0.5 },
+      { ovos: 2, farinha: 0.1, porcoes: 0.5 }
+    ])('fecha $porcoes porções com $ovos ovos e $farinha kg de farinha', ({ ovos, farinha, porcoes }) => {
+      const prato = cadastrarReceita(ovos, farinha)
+      const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: prato.id, quantidade: porcoes }])
+      expect(ControladorDePedido.buscarPorId(obterIdPedido(pedido))?.itens[0].quantidade).toBe(porcoes)
+      expect(ControladorDePedido.fecharPedido(obterIdPedido(pedido), 1).pedido.status).toBe('fechado')
+      if (ovos) expect(ControladorDeItem.buscarPorNome('Ovo')?.qtdAtual).toBe(10 - ovos * porcoes)
+      if (farinha) expect(ControladorDeItem.buscarPorNome('Farinha')?.qtdAtual).toBe(1 - farinha * porcoes)
+    })
+
+    it('preserva o pedido persistido quando uma edição exige meio ovo', () => {
+      const prato = cadastrarReceita(1, 0.1)
+      const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: prato.id, quantidade: 2 }])
+      const id = obterIdPedido(pedido)
+      expect(() => ControladorDePedido.atualizarPedido(id, [
+        { pratoId: pratoCarneId, quantidade: 1 }, { pratoId: prato.id, quantidade: 0.5 }
+      ])).toThrow('O consumo de "Ovo" deve ser inteiro')
+      expect(ControladorDePedido.buscarPorId(id)).toEqual(pedido)
+    })
+
+    it('revalida o consumo ao fechar se a receita mudou após a criação', () => {
+      const prato = cadastrarReceita(2, 0)
+      const pedido = ControladorDePedido.criarPedido(1, [{ pratoId: prato.id, quantidade: 0.5 }])
+      const id = obterIdPedido(pedido)
+      ControladorDeCardapio.atualizarPrato(prato.id, {
+        ...prato, componentes: [{ ...prato.componentes[0], quantidade: 1 }]
+      }, 1)
+      expect(() => ControladorDePedido.fecharPedido(id, 1)).toThrow('O consumo de "Ovo" deve ser inteiro')
+      expect(ControladorDePedido.buscarPorId(id)).toEqual(pedido)
+      expect(ControladorDeItem.buscarPorNome('Ovo')?.qtdAtual).toBe(10)
+      expect(getDatabase().prepare('SELECT id FROM financeiro WHERE pedido_id = ?').all(id)).toEqual([])
     })
   })
 
@@ -296,6 +632,66 @@ describe('US6 - Controlador de Pedido', () => {
   })
 
   describe('Fechamento de pedido, estoque e alertas', () => {
+    it('soma em centavos e usa o mesmo total do pedido para a receita', () => {
+      const pedido = ControladorDePedido.criarPedido(6, [
+        { nome: 'Item A', quantidade: 1, precoUnitario: 0.1 },
+        { nome: 'Item B', quantidade: 1, precoUnitario: 0.2 },
+        { nome: 'Item C', quantidade: 0.5, precoUnitario: 2.01 }
+      ])
+      const id = obterIdPedido(pedido)
+      const fechado = ControladorDePedido.fecharPedido(id, 1).pedido
+      expect(pedido.valor).toBe(1.31)
+      expect(fechado.valor).toBe(pedido.valor)
+      expect(getDatabase().prepare('SELECT valor FROM financeiro WHERE pedido_id = ?').get(id))
+        .toEqual({ valor: pedido.valor })
+    })
+
+    it.each([
+      { estoque: 'kg', receita: 'g', saldo: 0.1, consumo: 50, restante: 0.05 },
+      { estoque: 'g', receita: 'kg', saldo: 100, consumo: 0.05, restante: 50 },
+      { estoque: 'L', receita: 'ml', saldo: 1, consumo: 250, restante: 0.75 },
+      { estoque: 'ml', receita: 'L', saldo: 1000, consumo: 0.25, restante: 750 }
+    ] as const)('converte $receita para $estoque antes da baixa', ({ estoque, receita, saldo, consumo, restante }) => {
+      const insumo = ControladorDeItem.criarItem({
+        nome: 'Ingrediente da receita', categoria: 'Alimentos Não Perecíveis',
+        unidade: estoque, preco: 5, qtdMinima: 0.05, qtdAtual: saldo
+      })
+      const prato = ControladorDeCardapio.criarPrato({
+        nome: 'Porção', preco: 12,
+        componentes: [{ itemId: insumo.id, nome: insumo.nome, quantidade: consumo, unidade: receita }]
+      }, 1)
+      const pedido = ControladorDePedido.criarPedido(6, [{ pratoId: prato.id, quantidade: 1 }])
+
+      expect(ControladorDePedido.fecharPedido(obterIdPedido(pedido), 1).pedido.status).toBe('fechado')
+      expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(restante)
+    })
+
+    it.each(['g', 'unid.'])('rejeita receita em %s para estoque em sacos', (unidade) => {
+      const insumo = ControladorDeItem.criarItem({
+        nome: 'Arroz Branco', categoria: 'Alimentos Não Perecíveis',
+        unidade: 'sacos', preco: 10, qtdMinima: 1, qtdAtual: 10
+      })
+      const componente = { nome: insumo.nome, quantidade: 100, unidade }
+      expect(() => ControladorDeCardapio.criarPrato({
+        nome: 'Arroz', preco: 12, componentes: [{ ...componente, itemId: insumo.id }]
+      }, 1)).toThrow('incompatível com a unidade do estoque ("sacos")')
+
+      const prato = ControladorDeCardapio.criarPrato({
+        nome: 'Arroz', preco: 12, componentes: [componente]
+      }, 1)
+      const itens = [{ pratoId: prato.id, quantidade: 1 }]
+      expect(() => ControladorDePedido.criarPedido(6, itens)).toThrow('incompatível com a unidade do estoque ("sacos")')
+      expect(ControladorDePedido.buscarAbertoPorMesa(6)).toBeNull()
+      expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(10)
+
+      if (unidade === 'g') {
+        ControladorDeItem.atualizarUnidade(insumo.id, 'kg')
+        const pedido = ControladorDePedido.criarPedido(6, itens)
+        ControladorDePedido.fecharPedido(obterIdPedido(pedido), 1)
+        expect(ControladorDeItem.buscarPorId(insumo.id)?.qtdAtual).toBe(9.9)
+      }
+    })
+
     it('fecha pedido e registra receita no financeiro', () => {
       const pedido = ControladorDePedido.criarPedido(6, [
         { pratoId: pratoRefriId, quantidade: 2 },
