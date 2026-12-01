@@ -9,13 +9,12 @@ import Dashboard from './views/Dashboard';
 import Usuarios from './views/Usuarios';
 import CardapioPage from './views/CardapioPage';
 import PedidosPage from './views/PedidosPage';
+import HistoricoEstoque from './views/HistoricoEstoque';
+import HistoricoFinanceiro from './views/HistoricoFinanceiro';
 
 
 
 // Telas temporárias para teste visual de navegação
-const Historico = () => <div className="p-8"><h2 className="text-xl font-bold">Histórico de Estoque</h2></div>;
-const Financeiro = () => <div className="p-8"><h2 className="text-xl font-bold">Histórico Financeiro</h2></div>;
-
 
 // Componente de Proteção: se o usuário não logou, manda ele de volta para a tela de login
 function RotaProtegida({ children }: { children: React.JSX.Element }): React.JSX.Element {
@@ -73,11 +72,11 @@ export default function App() {
         },
         {
           path: '/historico',
-          element: <Historico />,
+          element: <HistoricoEstoque />,
         },
         {
           path: '/financeiro',
-          element: <Financeiro />,
+          element: <HistoricoFinanceiro />,
         },
         {
           path: '/usuarios',
