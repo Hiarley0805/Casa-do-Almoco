@@ -9,7 +9,7 @@ interface Props {
 }
 
 const campo =
-  'w-full rounded-md border border-gray-300 px-3 py-2 text-sm outline-none focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100'
+  'w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition placeholder:text-gray-400 focus:border-[#5b9e31] focus:ring-2 focus:ring-[#5b9e31]/20 disabled:bg-gray-100 disabled:text-gray-500'
 
 export default function SeletorItemPedido({ children, desabilitado, onAdicionarAvulso }: Props) {
   const id = useId()
@@ -19,10 +19,19 @@ export default function SeletorItemPedido({ children, desabilitado, onAdicionarA
   const [preco, setPreco] = useState('')
   const [erro, setErro] = useState('')
 
+  function parseNumeroDecimal(valor: string): number {
+    const normalizado = valor.trim().replace(',', '.')
+    if (normalizado === '') return NaN
+    return Number(normalizado)
+  }
+
   function adicionarAvulso(): void {
     try {
-      const item = normalizarItemAvulso(nome, preco.trim() === '' ? NaN : Number(preco))
-      const qtd = Math.round(Number(quantidade) * 1000) / 1000
+      const precoNumerico = parseNumeroDecimal(preco)
+      const item = normalizarItemAvulso(nome, precoNumerico)
+      const qtdNumerica = parseNumeroDecimal(quantidade)
+      const qtd = Math.round(qtdNumerica * 1000) / 1000
+
       if (!Number.isFinite(qtd) || qtd <= 0) {
         throw new Error('Informe uma quantidade maior que zero.')
       }
@@ -69,7 +78,7 @@ export default function SeletorItemPedido({ children, desabilitado, onAdicionarA
       {tipo === 'prato' ? (
         children
       ) : (
-        <div className="rounded-lg border border-gray-200 p-3">
+        <div className="rounded-lg border border-gray-200 bg-white p-3">
           <div className="grid gap-3 sm:grid-cols-[1fr_100px_125px]">
             <div>
               <label
@@ -82,6 +91,7 @@ export default function SeletorItemPedido({ children, desabilitado, onAdicionarA
                 id={`${id}-nome`}
                 type="text"
                 value={nome}
+                placeholder="Ex.: Água mineral"
                 disabled={desabilitado}
                 className={campo}
                 onChange={(event) => {
@@ -100,10 +110,10 @@ export default function SeletorItemPedido({ children, desabilitado, onAdicionarA
               </label>
               <input
                 id={`${id}-qtd`}
-                type="number"
-                min="0.001"
-                step="0.001"
+                type="text"
+                inputMode="decimal"
                 value={quantidade}
+                placeholder="1"
                 disabled={desabilitado}
                 className={campo}
                 onChange={(event) => {
@@ -122,10 +132,10 @@ export default function SeletorItemPedido({ children, desabilitado, onAdicionarA
               </label>
               <input
                 id={`${id}-preco`}
-                type="number"
-                min="0"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
                 value={preco}
+                placeholder="0,00"
                 disabled={desabilitado}
                 className={campo}
                 onChange={(event) => {
