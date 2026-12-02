@@ -1,12 +1,20 @@
 import { ErroEstoque, type ItemModel } from '../../models/Item'
 import {
   consolidarItensPedido,
+  normalizarAdicionaisEntrada,
   normalizarItemAvulso,
+  quantidadeParaBaixa,
+  type AdicionalItemPedidoEntrada,
   type ItemPedidoEntrada,
   type PedidoModel
 } from '../../models/Pedido'
 import { QueryCardapio } from '../../models/queryCardapio/queryCardapio'
-import { arredondarQtd, validarCasasDecimaisQtd, validarPrecisaoQtd } from '../../models/Unidade'
+import {
+  arredondarQtd,
+  converterQuantidade,
+  validarCasasDecimaisQtd,
+  validarPrecisaoQtd
+} from '../../models/Unidade'
 import { QueryItem } from '../../models/queryItems/queryItem'
 import { QueryUsuario } from '../../models/queryUser/queryUsuario'
 import { QueryPedido } from '../../models/queryPedido/queryPedido'
@@ -24,6 +32,35 @@ function validarMesa(mesa: unknown): number {
     throw new Error('Informe uma mesa válida (número inteiro maior que zero).')
   }
   return mesa
+}
+
+function validarAdicionais(
+  adicionais: readonly AdicionalItemPedidoEntrada[] | undefined,
+  quantidadeItem: number
+): AdicionalItemPedidoEntrada[] {
+  const normalizados = normalizarAdicionaisEntrada(adicionais)
+  return normalizados.map((adicional): AdicionalItemPedidoEntrada => {
+    if (adicional.tipo !== 'estoque') return adicional
+
+    const insumo = QueryItem.buscarPorId(adicional.itemId)
+    if (!insumo) {
+      throw new Error('Item adicional não encontrado no estoque.')
+    }
+    const unidade = adicional.unidade ?? insumo.unidade
+    const consumoUnitario = converterQuantidade(adicional.quantidade, unidade, insumo.unidade)
+    if (consumoUnitario === null) {
+      throw new ErroEstoque(
+        `A unidade "${unidade}" de "${adicional.descricao ?? insumo.nome}" é incompatível com a unidade do estoque ("${insumo.unidade}").`
+      )
+    }
+    quantidadeParaBaixa(consumoUnitario * quantidadeItem, insumo)
+
+    return {
+      ...adicional,
+      unidade,
+      descricao: adicional.descricao ?? insumo.nome
+    }
+  })
 }
 
 function normalizarItens(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[] {
@@ -50,7 +87,13 @@ function normalizarItens(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[] {
       if (!Number.isFinite(qtd) || qtd <= 0) {
         throw new Error(`Informe uma quantidade válida para ${avulso.nome} (maior que zero).`)
       }
-      return { ...avulso, itemId: item.itemId, quantidade: qtd }
+      const adicionais = validarAdicionais(item.adicionais, qtd)
+      return {
+        ...avulso,
+        itemId: item.itemId,
+        quantidade: qtd,
+        ...(adicionais.length > 0 ? { adicionais } : {})
+      }
     }
 
     if (!Number.isSafeInteger(item.pratoId) || item.pratoId <= 0) {
@@ -66,7 +109,12 @@ function normalizarItens(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[] {
       throw new Error(`Informe uma quantidade válida para ${prato.nome} (maior que zero).`)
     }
 
-    return { pratoId: prato.id, quantidade: qtd }
+    const adicionais = validarAdicionais(item.adicionais, qtd)
+    return {
+      pratoId: prato.id,
+      quantidade: qtd,
+      ...(adicionais.length > 0 ? { adicionais } : {})
+    }
   })
 
   return consolidarItensPedido(normalizados)

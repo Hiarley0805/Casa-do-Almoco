@@ -1,5 +1,6 @@
 
 import { useMemo, useState } from 'react';
+import type { AdicionalItemPedido } from '../../../models/Pedido';
 
 import CadastroPedidoModal, { type DadosNovoPedido } from '../components/CadastroPedidoModal';
 import DetalhesPedidoModal from '../components/DetalhesPedidoModal';
@@ -12,9 +13,12 @@ export interface ItemPedido {
   itemId?: number;
   tipo: 'prato' | 'avulso';
   nome: string;
+  nomeBase?: string;
+  precoBase?: number;
   quantidade: number;
   precoUnitario: number;
   subtotal: number;
+  adicionais?: AdicionalItemPedido[];
 }
 
 export interface Pedido {

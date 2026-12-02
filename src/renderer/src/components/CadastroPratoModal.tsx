@@ -1,17 +1,9 @@
 import { useState } from 'react';
 
-import type { ItemData } from '../../../preload/index.d';
-import type { UnidadeComponente } from '../../../models/Prato';
 import type { ComponentePrato } from '../views/Cardapio';
-import CustoIngredientePrato from './CustoIngredientePrato';
-import SeletorIngredientePrato from './SeletorIngredientePrato';
 import {
   normalizarPrecoDigitado,
-  opcoesUnidade,
   parseDecimal,
-  selecionarInsumo,
-  validarComponentes,
-  type ComponenteFormulario,
 } from '../utils/componentesPrato';
 
 export interface DadosNovoPrato {
@@ -24,28 +16,18 @@ export interface DadosNovoPrato {
 interface Props {
   isOpen: boolean;
   usuarioId: string;
-  insumos: ItemData[];
   onClose: () => void;
   onSave: (dados: DadosNovoPrato) => Promise<boolean | void>;
 }
 
-const novoComponente = (): ComponenteFormulario => ({
-  id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-  nome: '',
-  quantidade: '',
-  unidade: 'unid.',
-});
-
 export default function CadastroPratoModal({
   isOpen,
   usuarioId,
-  insumos,
   onClose,
   onSave,
 }: Props) {
   const [nome, setNome] = useState('');
   const [precoTexto, setPrecoTexto] = useState('');
-  const [componentes, setComponentes] = useState<ComponenteFormulario[]>([]);
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
 
@@ -54,7 +36,6 @@ export default function CadastroPratoModal({
   const limpar = () => {
     setNome('');
     setPrecoTexto('');
-    setComponentes([]);
     setErro('');
     setSalvando(false);
   };
@@ -64,12 +45,6 @@ export default function CadastroPratoModal({
 
     limpar();
     onClose();
-  };
-
-  const atualizarComponente = (index: number, dados: Partial<ComponenteFormulario>) => {
-    setComponentes((atuais) =>
-      atuais.map((item, i) => i === index ? { ...item, ...dados } : item)
-    );
   };
 
   const validar = (): DadosNovoPrato | null => {
@@ -102,20 +77,12 @@ export default function CadastroPratoModal({
       return null;
     }
 
-    let componentesValidos: ComponentePrato[];
-    try {
-      componentesValidos = validarComponentes(componentes, true);
-    } catch (error) {
-      setErro(error instanceof Error ? error.message : "Componentes inválidos.");
-      return null;
-    }
-
     setErro('');
 
     return {
       nome: nomeLimpo,
       preco,
-      componentes: componentesValidos,
+      componentes: [],
       criadoPor: usuarioId,
     };
   };
@@ -167,11 +134,11 @@ export default function CadastroPratoModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="cadastro-prato-titulo"
-        className="bg-white w-[620px] max-w-[calc(100vw-2rem)] rounded-xl shadow-2xl flex flex-col overflow-hidden h-[80vh] max-h-[85vh] animate-fadeIn"
+        className="bg-white w-[520px] max-w-[calc(100vw-2rem)] rounded-xl shadow-2xl flex flex-col overflow-hidden animate-fadeIn"
       >
         <form
           onSubmit={salvar}
-          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          className="flex flex-col"
         >
           {/* CABEÇALHO */}
           <div className="shrink-0 p-5 flex items-center justify-between border-b border-gray-100">
@@ -184,7 +151,7 @@ export default function CadastroPratoModal({
               </h2>
 
               <p className="mt-1 text-[10px] text-gray-400">
-                Preencha os dados do prato e adicione seus componentes.
+                Preencha o nome e o preço do prato.
               </p>
             </div>
 
@@ -199,8 +166,8 @@ export default function CadastroPratoModal({
             </button>
           </div>
 
-          {/* CONTEÚDO COM ROLAGEM */}
-          <div className="p-4 flex-1 min-h-0 overflow-y-auto space-y-4">
+          {/* CONTEÚDO */}
+          <div className="p-5 space-y-4">
             {erro && (
               <div
                 role="alert"
@@ -255,122 +222,10 @@ export default function CadastroPratoModal({
                 />
               </label>
             </div>
-
-            {/* COMPONENTES */}
-            <section>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-xs font-bold text-gray-700">
-                    Componentes do prato *
-                  </h3>
-
-                  <p className="mt-1 text-[11px] text-gray-400">
-                    Selecione o ingrediente e informe a quantidade e a unidade da receita.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setComponentes((items) => [
-                      ...items,
-                      novoComponente(),
-                    ])
-                  }
-                  className="cursor-pointer whitespace-nowrap rounded-lg border border-[#5b9e31]/30 bg-white px-3 py-2 text-xs font-semibold text-[#4a8527] hover:bg-green-50"
-                >
-                  + Adicionar componente
-                </button>
-              </div>
-
-              {componentes.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 py-8 text-center text-[10px] text-gray-400">
-                  Nenhum componente adicionado.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {componentes.map((item, index) => (
-                    <div
-                      key={item.id}
-                      className="grid gap-3 rounded-lg border border-gray-200 bg-gray-50/50 p-3 md:grid-cols-[minmax(120px,1.5fr)_minmax(70px,.7fr)_80px_minmax(90px,.8fr)_auto]"
-                    >
-                      {/* NOME */}
-                      <label className="text-[10px] font-semibold text-gray-500">
-                        Componente {index + 1}
-
-                        <SeletorIngredientePrato
-                          componente={item}
-                          insumos={insumos}
-                          desabilitado={salvando}
-                          onSelecionar={(insumo) =>
-                            atualizarComponente(index, selecionarInsumo(item, insumo))
-                          }
-                        />
-                      </label>
-
-                      {/* QUANTIDADE */}
-                      <label className="text-[10px] font-semibold text-gray-500">
-                        Quantidade
-
-                        <input
-                          inputMode="decimal"
-                          value={item.quantidade}
-                          onChange={(event) =>
-                            atualizarComponente(index, { quantidade: event.target.value })
-                          }
-                          placeholder="0"
-                          className="mt-1.5 w-full px-2.5 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
-                        />
-                      </label>
-
-                      {/* UNIDADE */}
-                      <label className="text-[10px] font-semibold text-gray-500">
-                        Unidade
-
-                        <select
-                          value={item.unidade}
-                          disabled={salvando || item.itemId === undefined}
-                          onChange={(event) =>
-                            atualizarComponente(index, { unidade: event.target.value as UnidadeComponente })
-                          }
-                          className="mt-1.5 w-full rounded-md border border-gray-200 bg-white px-2 py-2 text-xs font-normal text-gray-800 outline-none focus:ring-1 focus:ring-[#5b9e31]"
-                        >
-                          {opcoesUnidade(insumos.find((insumo) => insumo.id === item.itemId)).map((unidade) => (
-                            <option key={unidade} value={unidade}>
-                              {unidade}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <CustoIngredientePrato insumo={insumos.find((insumo) => insumo.id === item.itemId)} />
-
-                      {/* REMOVER */}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setComponentes((items) =>
-                            items.filter(
-                              (componente) =>
-                                componente.id !== item.id,
-                            ),
-                          )
-                        }
-                        aria-label={`Remover componente ${index + 1}`}
-                        className="cursor-pointer self-end rounded-md px-2 py-2 text-xs font-semibold text-red-500 hover:bg-red-50"
-                      >
-                        Remover
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
           </div>
 
           {/* RODAPÉ FIXO */}
-          <div className="sticky bottom-0 z-10 shrink-0 p-4 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-3">
+          <div className="shrink-0 p-4 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-3">
             <button
               type="button"
               onClick={fechar}

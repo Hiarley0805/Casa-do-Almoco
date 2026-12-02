@@ -1,8 +1,13 @@
 import { useMemo, useState } from 'react';
+import CadastroComponenteModal, { type DadosNovoComponente } from '../components/CadastroComponenteModal';
 import CadastroPratoModal, { type DadosNovoPrato } from '../components/CadastroPratoModal';
 import DetalhesPratoModal from '../components/DetalhesPratoModal';
 import type { UnidadeComponente } from '../../../models/Prato';
-import type { ItemData } from '../../../preload/index.d';
+import type { ComponenteCadastradoData, ItemData } from '../../../preload/index.d';
+
+export type ComponenteCadastrado = Pick<ComponenteCadastradoData, 'nome' | 'valor'> & {
+  id: number | string;
+};
 
 export interface ComponentePrato {
   id?: string;
@@ -26,6 +31,7 @@ export interface Prato {
 interface Props {
   pratos?: Prato[];
   insumos?: ItemData[];
+  componentesCadastrados?: ComponenteCadastrado[];
   usuarioId?: string;
   /** Opcional: mantém integração com a ação antiga de abrir cadastro. */
   onAbrirCadastro?: () => void;
@@ -37,6 +43,10 @@ interface Props {
   onAtualizarPrato?: (prato: Prato) => Promise<boolean | void | Prato> | boolean | void | Prato;
   /** Persistência de exclusão. Retorne false se não excluir. */
   onExcluirPrato?: (id: number | string) => Promise<boolean | void>;
+  /** Persistência de cadastro de componente adicional do prato. */
+  onCadastrarComponente?: (dados: DadosNovoComponente) => Promise<boolean | void>;
+  /** Persistência de remoção de componente adicional do prato. */
+  onRemoverComponente?: (id: number | string) => Promise<boolean | void>;
 }
 
 const moeda = (valor: number) =>
@@ -48,15 +58,19 @@ const normalizar = (valor: string) =>
 export default function Cardapio({
   pratos: pratosRecebidos = [],
   insumos = [],
+  componentesCadastrados: componentesRecebidos = [],
   usuarioId = '',
   onAbrirCadastro,
   onSelecionarPrato,
   onCadastrarPrato,
   onAtualizarPrato,
   onExcluirPrato,
+  onCadastrarComponente,
+  onRemoverComponente,
 }: Props) {
   const [pesquisa, setPesquisa] = useState('');
   const [cadastroAberto, setCadastroAberto] = useState(false);
+  const [cadastroComponenteAberto, setCadastroComponenteAberto] = useState(false);
   const [pratoSelecionado, setPratoSelecionado] = useState<Prato | null>(null);
   const pratoDetalhes = useMemo(() => pratoSelecionado && ({
     ...pratoSelecionado,
@@ -64,17 +78,47 @@ export default function Cardapio({
     atualizadoPor: pratoSelecionado.atualizadoPor ?? pratoSelecionado.editadoPor,
   }), [pratoSelecionado]);
   const [pratosLocais, setPratosLocais] = useState<Prato[]>(pratosRecebidos);
+  const [componentesLocais, setComponentesLocais] = useState<ComponenteCadastrado[]>(componentesRecebidos);
   const controlado = Boolean(onCadastrarPrato || onAtualizarPrato || onExcluirPrato);
+  const componentesControlados = Boolean(onCadastrarComponente || onRemoverComponente);
   const pratos = controlado ? pratosRecebidos : pratosLocais;
+  const componentesCadastrados = componentesControlados ? componentesRecebidos : componentesLocais;
 
   const pratosFiltrados = useMemo(() => {
     const termo = normalizar(pesquisa);
     return pratos.filter((prato) => normalizar(prato.nome).includes(termo));
   }, [pratos, pesquisa]);
 
+  const componentesFiltrados = useMemo(() => {
+    const termo = normalizar(pesquisa);
+    return componentesCadastrados.filter((componente) => normalizar(componente.nome).includes(termo));
+  }, [componentesCadastrados, pesquisa]);
+
   const abrirCadastro = () => {
     onAbrirCadastro?.();
     setCadastroAberto(true);
+  };
+
+  const cadastrarComponente = async (dados: DadosNovoComponente): Promise<boolean> => {
+    if (onCadastrarComponente) {
+      const salvo = await onCadastrarComponente(dados);
+      if (salvo === false) return false;
+    } else {
+      setComponentesLocais((atuais) => [
+        ...atuais,
+        { id: `comp-${Date.now()}`, nome: dados.nome, valor: dados.valor },
+      ]);
+    }
+    setCadastroComponenteAberto(false);
+    return true;
+  };
+
+  const removerComponente = async (id: number | string): Promise<void> => {
+    if (onRemoverComponente) {
+      await onRemoverComponente(id);
+    } else {
+      setComponentesLocais((atuais) => atuais.filter((item) => String(item.id) !== String(id)));
+    }
   };
 
   const cadastrarPrato = async (dados: DadosNovoPrato): Promise<boolean> => {
@@ -200,13 +244,23 @@ export default function Cardapio({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={abrirCadastro}
-              className="flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#5b9e31] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#4a8527]"
-            >
-              <span className="text-sm font-normal">+</span> Cadastrar Novo Prato
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={abrirCadastro}
+                className="flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#5b9e31] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#4a8527]"
+              >
+                <span className="text-sm font-normal">+</span> Cadastrar Novo Prato
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCadastroComponenteAberto(true)}
+                className="flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#5b9e31] bg-white px-4 py-2 text-xs font-semibold text-[#4a8527] shadow-sm transition-colors hover:bg-green-50"
+              >
+                <span className="text-sm font-normal">+</span> Cadastrar Componentes
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -240,7 +294,9 @@ export default function Cardapio({
                       </td>
                       <td className="px-4 text-gray-500">
                         <div className="max-w-[360px] truncate">
-                          {prato.componentes.map((item) => item.nome).join(', ')}
+                          {prato.componentes.length > 0
+                            ? prato.componentes.map((item) => item.nome).join(', ')
+                            : '—'}
                         </div>
                         <span className="mt-1 block text-[10px] text-gray-400">
                           {prato.componentes.length} componente(s)
@@ -273,20 +329,95 @@ export default function Cardapio({
             </div>
           </div>
         </div>
+
+        <div className="h-8 w-full" />
+
+        {/* SEÇÃO DE COMPONENTES CADASTRADOS */}
+        <div className="overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm">
+          <div className="flex items-center justify-between border-b border-gray-100 px-6 py-5">
+            <div>
+              <h2 className="text-sm font-bold text-gray-700">
+                Componentes do prato cadastrados
+              </h2>
+              <p className="mt-1 text-[11px] text-gray-400">
+                Componentes adicionais com nome e valor disponíveis para uso nos pedidos.
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="h-12 border-b border-gray-100 bg-gray-50/50 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                  <th className="px-6">Nome do componente</th>
+                  <th className="px-4">Valor</th>
+                  <th className="px-6 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {componentesFiltrados.length > 0 ? (
+                  componentesFiltrados.map((componente) => (
+                    <tr
+                      key={componente.id}
+                      className="h-14 align-middle text-xs font-medium text-gray-700 transition-colors hover:bg-green-50/30"
+                    >
+                      <td className="px-6 font-semibold text-gray-800">
+                        {componente.nome}
+                      </td>
+                      <td className="whitespace-nowrap px-4 text-gray-600">
+                        {moeda(componente.valor)}
+                      </td>
+                      <td className="whitespace-nowrap px-6 text-right">
+                        <button
+                          type="button"
+                          onClick={() => void removerComponente(componente.id)}
+                          aria-label={`Remover componente ${componente.nome}`}
+                          className="cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold text-red-500 transition-colors hover:bg-red-50 hover:text-red-700"
+                        >
+                          Remover
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={3} className="py-10 text-center text-sm text-gray-400">
+                      {pesquisa
+                        ? 'Nenhum componente encontrado.'
+                        : 'Nenhum componente cadastrado. Clique em "+ Cadastrar Componentes" para adicionar.'}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex items-center justify-between border-t border-gray-100 p-4 text-xs font-medium text-gray-400">
+            <div>
+              Mostrando {componentesFiltrados.length} de {componentesCadastrados.length} componentes
+            </div>
+          </div>
+        </div>
       </div>
 
       <CadastroPratoModal
         isOpen={cadastroAberto}
-        insumos={insumos}
         usuarioId={usuarioId}
         onClose={() => setCadastroAberto(false)}
         onSave={cadastrarPrato}
+      />
+
+      <CadastroComponenteModal
+        isOpen={cadastroComponenteAberto}
+        onClose={() => setCadastroComponenteAberto(false)}
+        onSave={cadastrarComponente}
       />
 
       <DetalhesPratoModal
         isOpen={!!pratoSelecionado}
         prato={pratoDetalhes}
         insumos={insumos}
+        componentesCadastrados={componentesCadastrados}
         usuarioId={usuarioId}
         onClose={() => setPratoSelecionado(null)}
         onSave={(prato) => salvarEdicao({

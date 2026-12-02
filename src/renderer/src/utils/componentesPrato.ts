@@ -1,10 +1,11 @@
 import { mensagemComponenteDuplicado, normalizarNomeCardapio, UNIDADES_PERMITIDAS, type UnidadeComponente } from '../../../models/Prato'
 import { unidadeEstoqueValida, unidadesCompativeis, validarPrecisaoQtd, validarCasasDecimaisQtd } from '../../../models/Unidade'
 import type { ItemData } from '../../../preload/index.d'
-import type { ComponentePrato } from '../views/Cardapio'
+import type { ComponenteCadastrado, ComponentePrato } from '../views/Cardapio'
 
 export type ComponenteFormulario = Omit<ComponentePrato, 'quantidade'> & {
   quantidade: string
+  componenteCadastradoId?: number | string
 }
 
 export function parseDecimal(texto: string): number {
@@ -23,6 +24,7 @@ export function selecionarInsumo(
   return {
     ...componente,
     itemId: insumo.id,
+    componenteCadastradoId: undefined,
     nome: insumo.nome,
     unidade: insumo.unidade,
     quantidade: '',
@@ -30,16 +32,30 @@ export function selecionarInsumo(
   }
 }
 
+export function selecionarComponenteCadastrado(
+  componente: ComponenteFormulario,
+  cadastrado: ComponenteCadastrado
+): ComponenteFormulario {
+  return {
+    ...componente,
+    itemId: undefined,
+    componenteCadastradoId: cadastrado.id,
+    nome: cadastrado.nome,
+    unidade: 'unid.',
+    quantidade: componente.quantidade || '1',
+    preco: cadastrado.valor
+  }
+}
+
 export function validarComponentes(
   componentes: ComponenteFormulario[],
   exigirVinculo = false
 ): ComponentePrato[] {
-  if (componentes.length === 0) throw new Error('Adicione pelo menos um componente ao prato.')
   const nomes = new Set<string>()
-  return componentes.map(({ nome, quantidade, unidade, itemId, id }) => {
+  return componentes.map(({ nome, quantidade, unidade, itemId, id, componenteCadastradoId, preco }) => {
     const nomeLimpo = nome.trim().replace(/\s+/g, ' ')
-    if (!nomeLimpo || (exigirVinculo && itemId === undefined)) {
-      throw new Error('Selecione um ingrediente do estoque para cada novo componente.')
+    if (!nomeLimpo || (exigirVinculo && itemId === undefined && componenteCadastradoId === undefined)) {
+      throw new Error('Selecione um componente cadastrado ou ingrediente do estoque para cada item.')
     }
     const chave = normalizarNomeCardapio(nomeLimpo)
     if (nomes.has(chave)) throw new Error(mensagemComponenteDuplicado(nomeLimpo))
@@ -51,7 +67,9 @@ export function validarComponentes(
     if (!unidade) throw new Error('Selecione a unidade de cada componente.')
     validarCasasDecimaisQtd(qtd)
     if (unidadeEstoqueValida(unidade)) validarPrecisaoQtd(qtd, unidade)
-    return { id, itemId, nome: nomeLimpo, quantidade: qtd, unidade }
+    return componenteCadastradoId !== undefined
+      ? { id, itemId: undefined, nome: nomeLimpo, quantidade: qtd, unidade, preco }
+      : { id, itemId, nome: nomeLimpo, quantidade: qtd, unidade }
   })
 }
 

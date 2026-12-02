@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { normalizarItemAvulso } from '../../../models/Pedido'
-import { validarQuantidadePrato } from './itensPedido'
+import {
+  aplicarAdicionaisNoItemFormulario,
+  incluirItemFormulario,
+  validarQuantidadePrato,
+  type ItemFormulario
+} from './itensPedido'
 
 describe('quantidade antes de adicionar um prato nos formulários', () => {
   const refrigerante = [{ nome: 'Refrigerante Lata', quantidade: 1, unidade: 'unid.' }]
@@ -45,5 +50,55 @@ describe('nome do avulso na seleção de um item de estoque', () => {
     expect(() => normalizarItemAvulso('Pó', 10, 0)).toThrow('Item do estoque inválido')
     expect(() => normalizarItemAvulso('Pó', -1, 42)).toThrow('maior ou igual a zero')
     expect(() => normalizarItemAvulso('Pó', Infinity, 42)).toThrow('maior ou igual a zero')
+  })
+})
+
+describe('decorators de adicionais no formulário de pedido', () => {
+  it('recalcula nome e preço unitário via Decorator preservando nomeBase e precoBase', () => {
+    const item: ItemFormulario = {
+      identificador: '1',
+      pratoId: 10,
+      tipo: 'prato',
+      nome: 'Prato Executivo',
+      quantidade: '1',
+      precoUnitario: 30
+    }
+
+    const decorado = aplicarAdicionaisNoItemFormulario(item, [
+      { tipo: 'livre', descricao: 'Ovo Frito', quantidade: 1, valor: 4 },
+      { tipo: 'desconto', descricao: 'Promo', quantidade: 1, valor: 10 }
+    ])
+
+    expect(decorado.nome).toBe('Prato Executivo + Ovo Frito (Promo -10%)')
+    expect(decorado.nomeBase).toBe('Prato Executivo')
+    expect(decorado.precoBase).toBe(30)
+    expect(decorado.precoUnitario).toBe(30.6)
+
+    const limpo = aplicarAdicionaisNoItemFormulario(decorado, [])
+    expect(limpo.nome).toBe('Prato Executivo')
+    expect(limpo.precoUnitario).toBe(30)
+    expect(limpo.adicionais).toBeUndefined()
+  })
+
+  it('não agrupa o mesmo prato quando os adicionais são diferentes', () => {
+    const simples: ItemFormulario = {
+      identificador: '1',
+      pratoId: 10,
+      tipo: 'prato',
+      nome: 'Prato Executivo',
+      quantidade: '1',
+      precoUnitario: 30
+    }
+    const comAdicional = aplicarAdicionaisNoItemFormulario(
+      { ...simples, identificador: '2' },
+      [{ tipo: 'livre', descricao: 'Bacon Extra', quantidade: 1, valor: 6 }]
+    )
+
+    const lista = incluirItemFormulario([simples], comAdicional)
+    expect(lista).toHaveLength(2)
+
+    const listaSomada = incluirItemFormulario(lista, { ...comAdicional, identificador: '3' })
+    expect(listaSomada).toHaveLength(2)
+    expect(listaSomada[1].quantidade).toBe('2')
   })
 })

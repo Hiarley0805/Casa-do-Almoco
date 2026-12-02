@@ -7,7 +7,9 @@ import { ControladorDeItem } from '../controllers/itemControllers/ControladorDeI
 import { ControladorDePedido } from '../controllers/pedidoControllers/ControladorDePedido'
 import { ControladorDeUsuario } from '../controllers/usuarioControllers/ControladorDeUsuario'
 import { ControladorDeCardapio } from '../controllers/cardapioControllers/ControladorDeCardapio'
+import { QueryFinanceiro } from '../models/queryFinanceiro/queryFinanceiro'
 import {
+  componenteCardapioIpc,
   idIpc,
   itensPedidoIpc,
   novoItemIpc,
@@ -123,6 +125,14 @@ app.whenReady().then(async () => {
     return ControladorDeItem.obterUltimaAtualizacaoEstoque()
   })
 
+  ipcMain.handle('itens:movimentacoes', () => {
+    return ControladorDeItem.listarMovimentacoes()
+  })
+
+  ipcMain.handle('financeiro:movimentacoes', () => {
+    return QueryFinanceiro.listarMovimentacoes()
+  })
+
   ControladorDeItem.aoNotificar((notificacao, notificacoes) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (win.isDestroyed() || win.webContents.isDestroyed()) continue
@@ -204,6 +214,13 @@ app.whenReady().then(async () => {
     )
   })
   ipcMain.handle('cardapio:remover', (_, id: unknown) => ControladorDeCardapio.removerPrato(idIpc(id)))
+  ipcMain.handle('cardapio:componentes-listar', () => ControladorDeCardapio.listarComponentesCadastrados())
+  ipcMain.handle('cardapio:componentes-criar', (_, dados: unknown) =>
+    ControladorDeCardapio.criarComponenteCadastrado(componenteCardapioIpc(dados))
+  )
+  ipcMain.handle('cardapio:componentes-remover', (_, id: unknown) =>
+    ControladorDeCardapio.removerComponenteCadastrado(idIpc(id))
+  )
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))

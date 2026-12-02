@@ -4,6 +4,7 @@ import { converterQuantidade, type UnidadeEstoque } from '../Unidade'
 import {
   normalizarNomeCardapio,
   type AtorAuditoria,
+  type ComponenteCadastradoModel,
   type ComponentePratoModel,
   type PratoModel,
   type PratoPersistir
@@ -102,6 +103,23 @@ export function quantidadeEmEstoque(
   return quantidade
 }
 
+interface ComponenteCadastradoRow {
+  id: number
+  nome: string
+  nome_normalizado: string
+  valor: number
+  criado_em: string | null
+}
+
+function mapearComponenteCadastrado(row: ComponenteCadastradoRow): ComponenteCadastradoModel {
+  return {
+    id: row.id,
+    nome: row.nome,
+    valor: Number(row.valor),
+    criadoEm: paraIsoUtc(row.criado_em)
+  }
+}
+
 export const QueryCardapio = {
   buscarInsumo(componente: ComponentePratoModel) {
     if (componente.itemId !== undefined) return QueryItem.buscarPorId(componente.itemId)
@@ -113,16 +131,38 @@ export const QueryCardapio = {
     return candidatos.length === 1 ? candidatos[0] : null
   },
 
+  ehComponenteCadastrado(nome: string): boolean {
+    const db = getDatabase()
+    const tabelaExiste = !!db
+      .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'cardapio_componentes_cadastro'")
+      .get()
+    if (!tabelaExiste) return false
+    return QueryCardapio.nomeComponenteCadastradoEmUso(normalizarNomeCardapio(nome))
+  },
+
   componentesParaBaixa(prato: PratoModel): { id: number; nome: string; quantidade: number }[] {
-    return prato.componentes.map((componente) => {
+    const baixas: { id: number; nome: string; quantidade: number }[] = []
+    for (const componente of prato.componentes) {
       const insumo = QueryCardapio.buscarInsumo(componente)
       if (!insumo) {
+        if (componente.itemId === undefined && QueryCardapio.ehComponenteCadastrado(componente.nome)) {
+          const nomeNorm = normalizarNomeCardapio(componente.nome)
+          const candidatos = QueryItem.listarItens().filter(
+            (item) => normalizarNomeCardapio(item.nome) === nomeNorm
+          )
+          if (candidatos.length === 0) continue
+        }
         throw new ErroEstoque(
           `O componente "${componente.nome}" de "${prato.nome}" precisa corresponder a um único item de estoque.`
         )
       }
-      return { id: insumo.id, nome: insumo.nome, quantidade: quantidadeEmEstoque(componente, insumo.unidade) }
-    })
+      baixas.push({
+        id: insumo.id,
+        nome: insumo.nome,
+        quantidade: quantidadeEmEstoque(componente, insumo.unidade)
+      })
+    }
+    return baixas
   },
 
   /** Duas consultas agrupadas em JS (evita produto cartesiano). Ordenada por nome. */
@@ -223,6 +263,54 @@ export const QueryCardapio = {
   removerPrato(id: number): boolean {
     const db = getDatabase()
     const resultado = db.prepare('DELETE FROM cardapio_pratos WHERE id = ?').run(id)
+    return resultado.changes > 0
+  },
+
+  listarComponentesCadastrados(): ComponenteCadastradoModel[] {
+    const db = getDatabase()
+    const rows = db
+      .prepare('SELECT * FROM cardapio_componentes_cadastro ORDER BY nome_normalizado ASC')
+      .all() as ComponenteCadastradoRow[]
+    return rows.map(mapearComponenteCadastrado)
+  },
+
+  buscarComponenteCadastradoPorId(id: number): ComponenteCadastradoModel | null {
+    const db = getDatabase()
+    const row = db
+      .prepare('SELECT * FROM cardapio_componentes_cadastro WHERE id = ?')
+      .get(id) as ComponenteCadastradoRow | undefined
+    return row ? mapearComponenteCadastrado(row) : null
+  },
+
+  nomeComponenteCadastradoEmUso(nomeNormalizado: string): boolean {
+    const db = getDatabase()
+    const row = db
+      .prepare('SELECT id FROM cardapio_componentes_cadastro WHERE nome_normalizado = ?')
+      .get(nomeNormalizado)
+    return !!row
+  },
+
+  inserirComponenteCadastrado(
+    nome: string,
+    nomeNormalizado: string,
+    valor: number
+  ): ComponenteCadastradoModel {
+    const db = getDatabase()
+    const resultado = db
+      .prepare(
+        `INSERT INTO cardapio_componentes_cadastro (nome, nome_normalizado, valor, criado_em)
+         VALUES (?, ?, ?, CURRENT_TIMESTAMP)`
+      )
+      .run(nome, nomeNormalizado, valor)
+    const id = Number(resultado.lastInsertRowid)
+    return QueryCardapio.buscarComponenteCadastradoPorId(id) as ComponenteCadastradoModel
+  },
+
+  removerComponenteCadastrado(id: number): boolean {
+    const db = getDatabase()
+    const resultado = db
+      .prepare('DELETE FROM cardapio_componentes_cadastro WHERE id = ?')
+      .run(id)
     return resultado.changes > 0
   }
 }

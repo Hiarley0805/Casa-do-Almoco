@@ -71,3 +71,15 @@ export interface AtorAuditoria {
   id: number
   nome: string
 }
+
+export interface ComponenteCadastradoModel {
+  id: number
+  nome: string
+  valor: number
+  criadoEm: string
+}
+
+export interface NovoComponenteCadastradoInput {
+  nome: string
+  valor: number
+}

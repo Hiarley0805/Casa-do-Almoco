@@ -1,8 +1,21 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { ItemPedidoEntrada, ItensDoPedido } from '../models/Pedido'
+import type {
+  AdicionalItemPedido,
+  AdicionalItemPedidoEntrada,
+  ItemPedidoEntrada,
+  ItensDoPedido
+} from '../models/Pedido'
+import type { MovimentacaoFinanceiraModel } from '../models/queryFinanceiro/queryFinanceiro'
+import type { MovimentacaoEstoqueModel } from '../models/queryItems/queryHistoricoEstoque'
 import type { UnidadeEstoque } from '../models/Unidade'
 
-export type { ItemPedidoEntrada } from '../models/Pedido'
+export type {
+  AdicionalItemPedido,
+  AdicionalItemPedidoEntrada,
+  ItemPedidoEntrada
+} from '../models/Pedido'
+export type MovimentacaoEstoqueData = MovimentacaoEstoqueModel
+export type MovimentacaoFinanceiraData = MovimentacaoFinanceiraModel
 
 export interface ItemData {
   id: number
@@ -96,6 +109,18 @@ export interface NovoPratoInput {
   componentes: ComponentePratoInput[]
 }
 
+export interface ComponenteCadastradoData {
+  id: number
+  nome: string
+  valor: number
+  criadoEm: string
+}
+
+export interface NovoComponenteCadastradoInput {
+  nome: string
+  valor: number
+}
+
 export type StatusPedido = 'aberto' | 'fechado'
 
 export type ItemPedidoData = ItensDoPedido
@@ -122,6 +147,9 @@ export interface CustomApi {
   criarPrato: (dados: NovoPratoInput, usuarioId: number) => Promise<PratoData>
   atualizarPrato: (id: number, dados: NovoPratoInput, usuarioId: number) => Promise<PratoData>
   removerPrato: (id: number) => Promise<boolean>
+  listarComponentesCardapio: () => Promise<ComponenteCadastradoData[]>
+  criarComponenteCardapio: (dados: NovoComponenteCadastradoInput) => Promise<ComponenteCadastradoData>
+  removerComponenteCardapio: (id: number) => Promise<boolean>
   listarItens: () => Promise<ItemData[]>
   criarItem: (dados: NovoItemInput) => Promise<ItemData>
   atualizarQuantidade: (id: number, novaQtd: number) => Promise<ItemData>
@@ -133,6 +161,8 @@ export interface CustomApi {
   registrarSaida: (id: number, quantidade: number) => Promise<ItemData>
   listarNotificacoes: () => Promise<NotificacaoItemData[]>
   obterUltimaAtualizacaoEstoque: () => Promise<string | null>
+  listarMovimentacoes: () => Promise<MovimentacaoEstoqueData[]>
+  listarMovimentacoesFinanceiras: () => Promise<MovimentacaoFinanceiraData[]>
   onNotificacaoItem: (callback: (dados: EventoNotificacaoItem) => void) => () => void
   listarUsuarios: () => Promise<UsuarioData[]>
   precisaPrimeiroAcesso: () => Promise<boolean>
