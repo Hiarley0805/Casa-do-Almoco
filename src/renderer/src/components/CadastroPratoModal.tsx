@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export type UnidadeComponente = 'kg' | 'g' | 'L' | 'ml' | 'unid.';
 
@@ -6,7 +6,7 @@ export interface ComponentePrato {
   id: string;
   nome: string;
   quantidade: number;
-  unidade: UnidadeComponente;
+  unidade: UnidadeComponente | '';
   preco: number;
 }
 
@@ -32,16 +32,30 @@ const UNIDADES: UnidadeComponente[] = [
   'unid.',
 ];
 
+const MENSAGEM_LIMITE_SUPERADO =
+  'Valor dos itens supera o valor do prato, verifique se os valores estão corretos';
+
 const parseNumero = (valor: string): number => {
   const normalizado = valor.trim().replace(/\s/g, '').replace(',', '.');
   return normalizado === '' ? NaN : Number(normalizado);
 };
 
-const moeda = (valor: number) =>
-  valor.toLocaleString('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-  });
+const arredondar2 = (valor: number): number =>
+  Math.round(valor * 100) / 100;
+
+const formatarDecimalPtBr = (valor: number): string =>
+  arredondar2(valor).toFixed(2).replace('.', ',');
+
+const subtotalComponente = (item: ComponentePrato): number => {
+  const qtd = Number.isFinite(item.quantidade) ? item.quantidade : 0;
+  const preco = Number.isFinite(item.preco) ? item.preco : 0;
+  return arredondar2(qtd * preco);
+};
+
+const somarComponentes = (lista: ComponentePrato[]): number =>
+  arredondar2(
+    lista.reduce((total, item) => total + subtotalComponente(item), 0),
+  );
 
 const normalizar = (valor: string) =>
   valor.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
@@ -50,7 +64,7 @@ const novoComponente = (): ComponentePrato => ({
   id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
   nome: '',
   quantidade: 0,
-  unidade: 'unid.',
+  unidade: '',
   preco: 0,
 });
 
@@ -65,6 +79,16 @@ export default function CadastroPratoModal({
   const [componentes, setComponentes] = useState<ComponentePrato[]>([]);
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
+
+  useEffect(() => {
+    if (!erro) return;
+
+    const timer = window.setTimeout(() => {
+      setErro('');
+    }, 5000);
+
+    return () => window.clearTimeout(timer);
+  }, [erro]);
 
   if (!isOpen) return null;
 
@@ -83,13 +107,51 @@ export default function CadastroPratoModal({
     onClose();
   };
 
+  const obterPrecoPratoAtual = (): number | null => {
+    const precoNormalizado = precoTexto
+      .trim()
+      .replace(/\s/g, '')
+      .replace(',', '.');
+
+    if (!/^\d+(?:\.\d{1,2})?$/.test(precoNormalizado)) {
+      return null;
+    }
+
+    const valor = Number(precoNormalizado);
+    return Number.isFinite(valor) && valor > 0 ? arredondar2(valor) : null;
+  };
+
+  const adicionarComponente = () => {
+    setErro('');
+
+    const precoPrato = obterPrecoPratoAtual();
+    if (precoPrato === null) {
+      setErro(
+        'Informe um preço válido para o prato antes de adicionar componentes.',
+      );
+      return;
+    }
+
+    const candidato = novoComponente();
+    const somaComNovo = somarComponentes([...componentes, candidato]);
+
+    if (somaComNovo > precoPrato) {
+      setErro(MENSAGEM_LIMITE_SUPERADO);
+      return;
+    }
+
+    setComponentes((items) => [...items, candidato]);
+  };
+
   const atualizarComponente = (
     id: string,
     campo: 'nome' | 'quantidade' | 'unidade' | 'preco',
     valor: string,
   ) => {
-    setComponentes((atuais) =>
-      atuais.map((item) => {
+    setErro('');
+
+    setComponentes((atuais) => {
+      const proximos = atuais.map((item) => {
         if (item.id !== id) return item;
 
         if (campo === 'nome') {
@@ -102,7 +164,7 @@ export default function CadastroPratoModal({
         if (campo === 'unidade') {
           return {
             ...item,
-            unidade: valor as UnidadeComponente,
+            unidade: valor as UnidadeComponente | '',
           };
         }
 
@@ -112,8 +174,17 @@ export default function CadastroPratoModal({
           ...item,
           [campo]: Number.isFinite(numero) ? numero : 0,
         };
-      }),
-    );
+      });
+
+      if (campo === 'quantidade' || campo === 'preco') {
+        const precoPrato = obterPrecoPratoAtual();
+        if (precoPrato !== null && somarComponentes(proximos) > precoPrato) {
+          setErro(MENSAGEM_LIMITE_SUPERADO);
+        }
+      }
+
+      return proximos;
+    });
   };
 
   const validar = (): DadosNovoPrato | null => {
@@ -176,7 +247,13 @@ export default function CadastroPratoModal({
       return null;
     }
 
-    if (componentes.some((item) => !item.unidade)) {
+    if (
+      componentes.some(
+        (item) =>
+          !item.unidade ||
+          !UNIDADES.includes(item.unidade as UnidadeComponente),
+      )
+    ) {
       setErro('Selecione a unidade de todos os componentes.');
       return null;
     }
@@ -192,6 +269,11 @@ export default function CadastroPratoModal({
       return null;
     }
 
+    if (somarComponentes(componentes) > arredondar2(preco)) {
+      setErro(MENSAGEM_LIMITE_SUPERADO);
+      return null;
+    }
+
     setErro('');
 
     return {
@@ -200,6 +282,7 @@ export default function CadastroPratoModal({
       componentes: componentes.map((item) => ({
         ...item,
         nome: item.nome.trim().replace(/\s+/g, ' '),
+        unidade: item.unidade as UnidadeComponente,
       })),
       criadoPor: usuarioId,
     };
@@ -233,7 +316,9 @@ export default function CadastroPratoModal({
       console.error('Erro ao cadastrar prato:', e);
 
       setErro(
-        'Ocorreu um erro ao salvar o prato. Tente novamente.',
+        e instanceof Error && e.message
+          ? e.message
+          : 'Ocorreu um erro ao salvar o prato. Tente novamente.',
       );
     } finally {
       setSalvando(false);
@@ -320,19 +405,15 @@ export default function CadastroPratoModal({
                 <input
                   inputMode="decimal"
                   value={precoTexto}
-                  onChange={(event) =>
-                    setPrecoTexto(event.target.value)
-                  }
+                  onChange={(event) => {
+                    setPrecoTexto(event.target.value);
+                    setErro('');
+                  }}
                   onBlur={() => {
                     const numero = parseNumero(precoTexto);
 
                     if (Number.isFinite(numero)) {
-                      setPrecoTexto(
-                        numero.toLocaleString('pt-BR', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        }),
-                      );
+                      setPrecoTexto(formatarDecimalPtBr(numero));
                     }
                   }}
                   placeholder="0,00"
@@ -356,12 +437,7 @@ export default function CadastroPratoModal({
 
                 <button
                   type="button"
-                  onClick={() =>
-                    setComponentes((items) => [
-                      ...items,
-                      novoComponente(),
-                    ])
-                  }
+                  onClick={adicionarComponente}
                   className="cursor-pointer whitespace-nowrap rounded-lg border border-[#5b9e31]/30 bg-white px-3 py-2 text-xs font-semibold text-[#4a8527] hover:bg-green-50"
                 >
                   + Adicionar componente
@@ -418,9 +494,10 @@ export default function CadastroPratoModal({
 
                       {/* UNIDADE */}
                       <label className="text-[10px] font-semibold text-gray-500">
-                        Unidade
+                        Unidade *
 
                         <select
+                          required
                           value={item.unidade}
                           onChange={(event) =>
                             atualizarComponente(
@@ -431,6 +508,9 @@ export default function CadastroPratoModal({
                           }
                           className="mt-1.5 w-full rounded-md border border-gray-200 bg-white px-2 py-2 text-xs font-normal text-gray-800 outline-none focus:ring-1 focus:ring-[#5b9e31]"
                         >
+                          <option value="" disabled>
+                            Selecione
+                          </option>
                           {UNIDADES.map((unidade) => (
                             <option key={unidade} value={unidade}>
                               {unidade}
@@ -461,14 +541,15 @@ export default function CadastroPratoModal({
                       {/* REMOVER */}
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setErro('');
                           setComponentes((items) =>
                             items.filter(
                               (componente) =>
                                 componente.id !== item.id,
                             ),
-                          )
-                        }
+                          );
+                        }}
                         aria-label={`Remover componente ${index + 1}`}
                         className="cursor-pointer self-end rounded-md px-2 py-2 text-xs font-semibold text-red-500 hover:bg-red-50"
                       >
@@ -479,22 +560,6 @@ export default function CadastroPratoModal({
                 </div>
               )}
             </section>
-
-            {/* TOTAL */}
-            {componentes.length > 0 && (
-              <div className="flex justify-end text-xs text-gray-500">
-                Soma dos preços dos componentes:
-
-                <strong className="ml-1 text-gray-700">
-                  {moeda(
-                    componentes.reduce(
-                      (total, item) => total + (item.preco || 0),
-                      0,
-                    ),
-                  )}
-                </strong>
-              </div>
-            )}
           </div>
 
           {/* RODAPÉ FIXO */}

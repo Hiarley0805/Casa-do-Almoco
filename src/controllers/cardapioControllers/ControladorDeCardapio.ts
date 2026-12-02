@@ -10,6 +10,8 @@ import {
 } from '../../models/Prato'
 
 const NOME_MAX = 100
+const MENSAGEM_LIMITE_SUPERADO =
+  'Valor dos itens supera o valor do prato, verifique se os valores estão corretos'
 
 /** Nome para exibição: trim + colapsa espaços, preservando caixa e acentos. */
 function limparNome(texto: unknown): string {
@@ -63,32 +65,34 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
     throw new Error('O preço do prato deve ter no máximo 2 casas decimais.')
   }
 
-  // Componentes (mínimo 0)
-  if (!Array.isArray(dados.componentes)) {
-    throw new Error('A lista de componentes é inválida.')
+  // Componentes (mínimo 1)
+  if (!Array.isArray(dados.componentes) || dados.componentes.length === 0) {
+    throw new Error('Adicione pelo menos um componente ao prato.')
   }
-  const componentesEntrada = dados.componentes
+
   const vistos = new Set<string>()
   const componentes: PratoPersistir['componentes'] = []
 
-  for (const c of componentesEntrada) {
+  for (const c of dados.componentes) {
     const nomeComp = limparNome(c?.nome)
     if (!nomeComp) throw new Error('O nome do componente é obrigatório.')
     if (nomeComp.length > NOME_MAX) {
       throw new Error(`O nome do componente deve ter no máximo ${NOME_MAX} caracteres.`)
     }
 
-    if (typeof c.quantidade !== 'number' || !Number.isFinite(c.quantidade) || c.quantidade <= 0) {
-      throw new Error(`A quantidade do componente "${nomeComp}" deve ser maior que zero.`)
+    const qtd = typeof c?.quantidade === 'number' ? c.quantidade : Number(c?.quantidade)
+    if (!Number.isFinite(qtd) || qtd <= 0) {
+      throw new Error(`A quantidade do componente "${nomeComp}" é obrigatória e deve ser maior que zero.`)
     }
 
-    if (!(UNIDADES_PERMITIDAS as readonly string[]).includes(c.unidade)) {
-      throw new Error(`A unidade do componente "${nomeComp}" é inválida.`)
+    const unidade = typeof c?.unidade === 'string' ? c.unidade.trim() : ''
+    if (!unidade || !(UNIDADES_PERMITIDAS as readonly string[]).includes(unidade)) {
+      throw new Error(`A unidade do componente "${nomeComp}" é obrigatória.`)
     }
 
-    const precoComp = c.preco === undefined ? 0 : c.preco
-    if (typeof precoComp !== 'number' || !Number.isFinite(precoComp) || precoComp < 0) {
-      throw new Error(`O preço do componente "${nomeComp}" é inválido.`)
+    const precoComp = typeof c?.preco === 'number' ? c.preco : Number(c?.preco)
+    if (!Number.isFinite(precoComp) || precoComp <= 0) {
+      throw new Error(`O preço do componente "${nomeComp}" deve ser maior que zero.`)
     }
 
     const chave = normalizarNomeCardapio(nomeComp)
@@ -100,16 +104,28 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
     componentes.push({
       nome: nomeComp,
       nomeNormalizado: chave,
-      quantidade: c.quantidade,
-      unidade: c.unidade,
+      quantidade: qtd,
+      unidade: unidade as PratoPersistir['componentes'][number]['unidade'],
       preco: arredondar2(precoComp)
     })
+  }
+
+  const precoPrato = arredondar2(dados.preco)
+  const somaComponentes = arredondar2(
+    componentes.reduce(
+      (total, comp) => total + arredondar2(comp.quantidade * comp.preco),
+      0
+    )
+  )
+
+  if (somaComponentes > precoPrato) {
+    throw new Error(MENSAGEM_LIMITE_SUPERADO)
   }
 
   return {
     nome,
     nomeNormalizado: normalizarNomeCardapio(nome),
-    preco: arredondar2(dados.preco),
+    preco: precoPrato,
     componentes
   }
 }

@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 
-export type UnidadeComponente = "unid." | "g" | "kg" | "ml" | "L" | "colher" | "xícara";
+export type UnidadeComponente = "kg" | "g" | "L" | "ml" | "unid.";
 
 export interface ComponentePrato {
   id?: string;
   nome: string;
   quantidade: number;
-  unidade: UnidadeComponente;
+  unidade: UnidadeComponente | "";
   preco: number;
 }
 
@@ -28,7 +28,7 @@ interface Props {
   onDelete: (id: string) => Promise<boolean | void>;
 }
 
-const unidades: UnidadeComponente[] = ["unid.", "g", "kg", "ml", "L", "colher", "xícara"];
+const unidades: UnidadeComponente[] = ["kg", "g", "L", "ml", "unid."];
 
 const moeda = (valor: number) =>
   valor.toLocaleString("pt-BR", {
@@ -79,6 +79,16 @@ export default function DetalhesPratoModal({
     setErro("");
   }, [isOpen, prato]);
 
+  useEffect(() => {
+    if (!erro) return;
+
+    const timer = window.setTimeout(() => {
+      setErro("");
+    }, 5000);
+
+    return () => window.clearTimeout(timer);
+  }, [erro]);
+
   if (!isOpen || !prato) return null;
 
   const atualizarComponente = (
@@ -86,6 +96,7 @@ export default function DetalhesPratoModal({
     campo: keyof ComponentePrato,
     valor: string | number
   ) => {
+    setErro("");
     setComponentes((atuais) =>
       atuais.map((item, i) =>
         i === index
@@ -99,18 +110,20 @@ export default function DetalhesPratoModal({
   };
 
   const adicionarComponente = () => {
+    setErro("");
     setComponentes((atuais) => [
       ...atuais,
       {
         nome: "",
-        quantidade: 1,
-        unidade: "unid.",
+        quantidade: 0,
+        unidade: "",
         preco: 0,
       },
     ]);
   };
 
   const removerComponente = (index: number) => {
+    setErro("");
     setComponentes((atuais) =>
       atuais.filter((_, i) => i !== index)
     );
@@ -192,7 +205,13 @@ export default function DetalhesPratoModal({
       return;
     }
 
-    if (componentes.some((item) => !item.unidade)) {
+    if (
+      componentes.some(
+        (item) =>
+          !item.unidade ||
+          !unidades.includes(item.unidade as UnidadeComponente)
+      )
+    ) {
       setErro("Selecione a unidade de cada componente.");
       return;
     }
@@ -219,6 +238,7 @@ export default function DetalhesPratoModal({
         preco: precoFinal,
         componentes: componentes.map((item) => ({
           ...item,
+          unidade: item.unidade as UnidadeComponente,
         })),
         atualizadoPor: usuarioId,
       });
@@ -226,9 +246,11 @@ export default function DetalhesPratoModal({
       if (resultado !== false) {
         setEditando(false);
       }
-    } catch {
+    } catch (error) {
       setErro(
-        "Não foi possível salvar as alterações. Tente novamente."
+        error instanceof Error && error.message
+          ? error.message
+          : "Não foi possível salvar as alterações. Tente novamente."
       );
     } finally {
       setSalvando(false);
@@ -246,9 +268,11 @@ export default function DetalhesPratoModal({
         setConfirmarExclusao(false);
         onClose();
       }
-    } catch {
+    } catch (error) {
       setErro(
-        "Não foi possível excluir o prato. Tente novamente."
+        error instanceof Error && error.message
+          ? error.message
+          : "Não foi possível excluir o prato. Tente novamente."
       );
     } finally {
       setExcluindo(false);
@@ -459,10 +483,11 @@ export default function DetalhesPratoModal({
                           {/* Unidade */}
                           <label className="block">
                             <span className="block text-[10px] font-semibold text-gray-400">
-                              Unidade
+                              Unidade *
                             </span>
 
                             <select
+                              required
                               value={item.unidade}
                               onChange={(e) =>
                                 atualizarComponente(
@@ -474,6 +499,9 @@ export default function DetalhesPratoModal({
                               disabled={!editando || salvando}
                               className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50"
                             >
+                              <option value="" disabled>
+                                Selecione
+                              </option>
                               {unidades.map((unidade) => (
                                 <option
                                   key={unidade}
