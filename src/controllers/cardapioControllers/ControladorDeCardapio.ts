@@ -6,6 +6,8 @@ import {
   mensagemComponenteDuplicado,
   normalizarNomeCardapio,
   type AtorAuditoria,
+  type ComponenteCadastradoModel,
+  type NovoComponenteCadastradoInput,
   type NovoPratoInput,
   type PratoModel,
   type PratoPersistir
@@ -69,7 +71,6 @@ function validarEMontar(dados: NovoPratoInput): PratoPersistir {
   if (!Array.isArray(dados.componentes)) {
     throw new Error('A lista de componentes é inválida.')
   }
-  if (dados.componentes.length === 0) throw new Error('Adicione pelo menos um componente ao prato.')
   const componentesEntrada = dados.componentes
   const vistos = new Set<string>()
   const componentes: PratoPersistir['componentes'] = []
@@ -192,5 +193,55 @@ export const ControladorDeCardapio = {
       }
       throw error
     }
+  },
+
+  listarComponentesCadastrados(): ComponenteCadastradoModel[] {
+    return QueryCardapio.listarComponentesCadastrados()
+  },
+
+  criarComponenteCadastrado(dados: NovoComponenteCadastradoInput): ComponenteCadastradoModel {
+    if (!dados || typeof dados !== 'object') {
+      throw new Error('Dados do componente inválidos.')
+    }
+
+    const nome = limparNome(dados.nome)
+    if (!nome) throw new Error('O nome do componente é obrigatório.')
+    if (nome.length > NOME_MAX) {
+      throw new Error(`O nome do componente deve ter no máximo ${NOME_MAX} caracteres.`)
+    }
+
+    if (typeof dados.valor !== 'number' || !Number.isFinite(dados.valor)) {
+      throw new Error('O valor do componente é obrigatório.')
+    }
+    if (dados.valor < 0) {
+      throw new Error('O valor do componente não pode ser negativo.')
+    }
+    if (!temNoMaximoDuasCasas(dados.valor)) {
+      throw new Error('O valor do componente deve ter no máximo 2 casas decimais.')
+    }
+
+    const nomeNormalizado = normalizarNomeCardapio(nome)
+    if (QueryCardapio.nomeComponenteCadastradoEmUso(nomeNormalizado)) {
+      throw new Error('Já existe um componente cadastrado com este nome.')
+    }
+
+    try {
+      return QueryCardapio.inserirComponenteCadastrado(nome, nomeNormalizado, arredondar2(dados.valor))
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+        throw new Error('Já existe um componente cadastrado com este nome.')
+      }
+      throw error
+    }
+  },
+
+  removerComponenteCadastrado(id: number): boolean {
+    if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
+      throw new Error('Componente não encontrado.')
+    }
+    if (!QueryCardapio.buscarComponenteCadastradoPorId(id)) {
+      throw new Error('Componente não encontrado.')
+    }
+    return QueryCardapio.removerComponenteCadastrado(id)
   }
 }

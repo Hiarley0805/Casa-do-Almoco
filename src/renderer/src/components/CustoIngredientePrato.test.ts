@@ -2,7 +2,12 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import CustoIngredientePrato from './CustoIngredientePrato'
-import { selecionarInsumo, validarComponentes } from '../utils/componentesPrato'
+import SeletorIngredientePrato from './SeletorIngredientePrato'
+import {
+  selecionarComponenteCadastrado,
+  selecionarInsumo,
+  validarComponentes
+} from '../utils/componentesPrato'
 import type { ItemData } from '../../../preload/index.d'
 
 describe('componentes nos modais do Cardápio', () => {
@@ -48,5 +53,29 @@ describe('componentes nos modais do Cardápio', () => {
     const legado = renderToStaticMarkup(createElement(CustoIngredientePrato, { precoRegistrado: 12.5 }))
     expect(legado).toContain('Custo registrado')
     expect(legado).toContain('12,50')
+  })
+
+  it('exibe componentes cadastrados no seletor ao adicionar componente ao prato e valida o cadastro', () => {
+    const cadastrado = { id: 9, nome: 'Bacon Extra', valor: 6.5 }
+    const html = renderToStaticMarkup(
+      createElement(SeletorIngredientePrato, {
+        componente: { nome: '', quantidade: '', unidade: 'unid.' },
+        insumos: [insumo],
+        componentesCadastrados: [cadastrado],
+        onSelecionar: () => undefined,
+        onSelecionarComponenteCadastrado: () => undefined
+      })
+    )
+    expect(html).toContain('Componentes cadastrados')
+    expect(html).toContain('Bacon Extra')
+    expect(html).toContain('6,50')
+
+    const selecionado = selecionarComponenteCadastrado(
+      { nome: '', quantidade: '', unidade: 'unid.' },
+      cadastrado
+    )
+    expect(validarComponentes([selecionado], true)).toEqual([
+      { id: undefined, itemId: undefined, nome: 'Bacon Extra', quantidade: 1, unidade: 'unid.', preco: 6.5 }
+    ])
   })
 })

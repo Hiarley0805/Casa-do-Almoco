@@ -30,7 +30,7 @@ const criarTabelaItemPedido = `
     item_estoque_id INTEGER REFERENCES itens(id),
     quantidade REAL NOT NULL CHECK(quantidade > 0),
     preco_unitario REAL NOT NULL,
-    UNIQUE (id_pedido, id_prato),
+    preco_base REAL,
     CHECK (
       (id_prato IS NOT NULL AND nome_avulso IS NULL)
       OR (id_prato IS NULL AND nome_avulso IS NOT NULL
@@ -43,11 +43,34 @@ const criarTabelaItemPedido = `
   );
 `
 
+const criarTabelaItemPedidoAdicional = `
+  CREATE TABLE IF NOT EXISTS item_pedido_adicional (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id_item_pedido INTEGER NOT NULL REFERENCES item_pedido(id_item_pedido) ON DELETE CASCADE,
+    tipo TEXT NOT NULL CHECK(tipo IN ('estoque', 'livre', 'desconto')),
+    item_estoque_id INTEGER REFERENCES itens(id),
+    descricao TEXT NOT NULL DEFAULT '',
+    quantidade REAL NOT NULL DEFAULT 1 CHECK(quantidade > 0),
+    unidade TEXT,
+    valor REAL NOT NULL DEFAULT 0 CHECK(valor >= 0),
+    CHECK (
+      (tipo = 'estoque' AND item_estoque_id IS NOT NULL AND unidade IS NOT NULL AND length(trim(descricao)) > 0)
+      OR (tipo = 'livre' AND item_estoque_id IS NULL AND length(trim(descricao)) > 0)
+      OR (tipo = 'desconto' AND item_estoque_id IS NULL AND valor > 0 AND valor <= 100)
+    )
+  );
+`
+
 function migrarSchemaItemPedido(db: Database.Database): void {
   db.transaction(() => {
     const colunas = db.pragma('table_info(item_pedido)') as { name: string; notnull: number }[]
+    const indices = db.pragma('index_list(item_pedido)') as { origin: string }[]
     const pratoOpcional = colunas.some(({ name, notnull }) => name === 'id_prato' && notnull === 0)
-    if (pratoOpcional && colunas.some(({ name }) => name === 'nome_avulso')) return
+    const temNomeAvulso = colunas.some(({ name }) => name === 'nome_avulso')
+    const temItemEstoqueId = colunas.some(({ name }) => name === 'item_estoque_id')
+    const temPrecoBase = colunas.some(({ name }) => name === 'preco_base')
+    const possuiUniqueLegado = indices.some(({ origin }) => origin === 'u')
+    if (pratoOpcional && temNomeAvulso && temItemEstoqueId && temPrecoBase && !possuiUniqueLegado) return
 
     const objetos = db.prepare(
       `SELECT sql FROM sqlite_schema
@@ -56,12 +79,37 @@ function migrarSchemaItemPedido(db: Database.Database): void {
     const lerSequencia = db.prepare('SELECT seq FROM sqlite_sequence WHERE name = ?')
     const anterior = lerSequencia.get('item_pedido') as { seq: number } | undefined
 
+    const tabelaAdicionaisExiste = !!db.prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'item_pedido_adicional'"
+    ).get()
+    let adicionaisBackup: Array<{
+      id: number
+      id_item_pedido: number
+      tipo: string
+      item_estoque_id: number | null
+      descricao: string
+      quantidade: number
+      unidade: string | null
+      valor: number
+    }> = []
+    const seqAdicionaisAnterior = tabelaAdicionaisExiste
+      ? (lerSequencia.get('item_pedido_adicional') as { seq: number } | undefined)
+      : undefined
+    if (tabelaAdicionaisExiste) {
+      adicionaisBackup = db.prepare('SELECT * FROM item_pedido_adicional ORDER BY id ASC').all() as typeof adicionaisBackup
+      db.exec('DROP TABLE item_pedido_adicional')
+    }
+
+    const selectNomeAvulso = temNomeAvulso ? 'nome_avulso' : 'NULL'
+    const selectItemEstoqueId = temItemEstoqueId ? 'item_estoque_id' : 'NULL'
+    const selectPrecoBase = temPrecoBase ? 'preco_base' : 'NULL'
+
     // As FKs desta tabela apontam para os pais, que permanecem intactos durante a migração.
     db.exec('ALTER TABLE item_pedido RENAME TO item_pedido_old')
     db.exec(criarTabelaItemPedido)
     db.exec(`
-      INSERT INTO item_pedido (id_item_pedido, id_pedido, id_prato, quantidade, preco_unitario)
-      SELECT id_item_pedido, id_pedido, id_prato, quantidade, preco_unitario FROM item_pedido_old;
+      INSERT INTO item_pedido (id_item_pedido, id_pedido, id_prato, nome_avulso, item_estoque_id, quantidade, preco_unitario, preco_base)
+      SELECT id_item_pedido, id_pedido, id_prato, ${selectNomeAvulso}, ${selectItemEstoqueId}, quantidade, preco_unitario, ${selectPrecoBase} FROM item_pedido_old;
       DROP TABLE item_pedido_old;
     `)
 
@@ -71,6 +119,35 @@ function migrarSchemaItemPedido(db: Database.Database): void {
       db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('item_pedido', ?)").run(anterior.seq)
     }
     for (const objeto of objetos) db.exec(objeto.sql)
+
+    if (tabelaAdicionaisExiste) {
+      db.exec(criarTabelaItemPedidoAdicional)
+      if (adicionaisBackup.length > 0) {
+        const restaurar = db.prepare(
+          `INSERT INTO item_pedido_adicional (id, id_item_pedido, tipo, item_estoque_id, descricao, quantidade, unidade, valor)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        for (const row of adicionaisBackup) {
+          restaurar.run(
+            row.id,
+            row.id_item_pedido,
+            row.tipo,
+            row.item_estoque_id,
+            row.descricao,
+            row.quantidade,
+            row.unidade,
+            row.valor
+          )
+        }
+      }
+      const seqAdicionaisAtual = lerSequencia.get('item_pedido_adicional') as { seq: number } | undefined
+      if (seqAdicionaisAnterior && seqAdicionaisAnterior.seq > (seqAdicionaisAtual?.seq ?? 0)) {
+        db.prepare("DELETE FROM sqlite_sequence WHERE name = 'item_pedido_adicional'").run()
+        db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('item_pedido_adicional', ?)").run(
+          seqAdicionaisAnterior.seq
+        )
+      }
+    }
   }).immediate()
 }
 
@@ -221,6 +298,14 @@ export function initDatabase(): Database.Database {
 
     ${criarTabelaComponentes}
 
+    CREATE TABLE IF NOT EXISTS cardapio_componentes_cadastro (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome TEXT NOT NULL CHECK(length(trim(nome)) BETWEEN 1 AND 100),
+      nome_normalizado TEXT NOT NULL UNIQUE,
+      valor REAL NOT NULL CHECK(valor >= 0),
+      criado_em DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE TRIGGER IF NOT EXISTS trg_atualiza_prato_data
     AFTER UPDATE ON cardapio_pratos
     BEGIN
@@ -259,6 +344,7 @@ export function initDatabase(): Database.Database {
     END;
   `)
   migrarSchemaItemPedido(db)
+  db.exec(criarTabelaItemPedidoAdicional)
   migrarUnidadeEstoque(db)
   atualizarSchemaCardapio(db)
 

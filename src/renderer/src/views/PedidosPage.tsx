@@ -7,7 +7,14 @@ import { usePratos } from '../hooks/usePratos'
 import { comPrazoDeLeitura } from '../utils/erroIpc'
 import { useLeituraIpc } from '../hooks/useLeituraIpc'
 import AvisoFalhaLeitura from '../components/AvisoFalhaLeitura'
-import type { ItemPedidoEntrada, PedidoData, PratoData } from '../../../preload/index.d'
+import type {
+  AdicionalItemPedido,
+  AdicionalItemPedidoEntrada,
+  ItemPedidoEntrada,
+  PedidoData,
+  PratoData
+} from '../../../preload/index.d'
+import { unidadeEstoqueValida } from '../../../models/Unidade'
 
 function paraPratoCardapio(p: PratoData): PratoCardapio {
   return {
@@ -30,6 +37,39 @@ function paraData(valor: Date | string | null | undefined): string | null {
   return valor ?? null
 }
 
+function paraAdicionaisDeEntrada(
+  adicionais?: AdicionalItemPedido[]
+): AdicionalItemPedidoEntrada[] {
+  if (!adicionais || adicionais.length === 0) return []
+  return adicionais.map((adicional): AdicionalItemPedidoEntrada => {
+    if (adicional.tipo === 'estoque') {
+      if (adicional.itemId === undefined) {
+        throw new Error(`Adicional "${adicional.descricao}" precisa estar vinculado a um item do estoque.`)
+      }
+      return {
+        tipo: 'estoque',
+        itemId: adicional.itemId,
+        quantidade: adicional.quantidade,
+        ...(unidadeEstoqueValida(adicional.unidade) ? { unidade: adicional.unidade } : {}),
+        precoAdicional: adicional.valor,
+        descricao: adicional.descricao
+      }
+    }
+    if (adicional.tipo === 'livre') {
+      return {
+        tipo: 'livre',
+        descricao: adicional.descricao,
+        precoAdicional: adicional.valor
+      }
+    }
+    return {
+      tipo: 'desconto',
+      percentual: adicional.valor,
+      ...(adicional.descricao ? { descricao: adicional.descricao } : {})
+    }
+  })
+}
+
 function paraPedido(dados: PedidoData): Pedido {
   return {
     id: dados.id,
@@ -46,6 +86,13 @@ function paraPedido(dados: PedidoData): Pedido {
       itemId: item.itemId,
       tipo: item.pratoId === null ? 'avulso' : 'prato',
       nome: item.nome,
+      ...(item.adicionais?.length
+        ? {
+            nomeBase: item.nomeBase,
+            precoBase: item.precoBase,
+            adicionais: item.adicionais
+          }
+        : {}),
       quantidade: item.quantidade,
       precoUnitario: item.precoUnitario,
       subtotal: item.subTotal
@@ -54,13 +101,24 @@ function paraPedido(dados: PedidoData): Pedido {
 }
 
 function paraItensDeEntrada(itens: ItemPedido[]): ItemPedidoEntrada[] {
-  return itens.map(({ pratoId, itemId, quantidade, nome, precoUnitario }) => {
-    if (pratoId === null) return { pratoId: null, itemId, nome, precoUnitario, quantidade }
+  return itens.map(({ pratoId, itemId, quantidade, nome, nomeBase, precoUnitario, precoBase, adicionais }) => {
+    const adicionaisEntrada = paraAdicionaisDeEntrada(adicionais)
+    const campoAdicionais = adicionaisEntrada.length > 0 ? { adicionais: adicionaisEntrada } : {}
+    if (pratoId === null) {
+      return {
+        pratoId: null,
+        itemId,
+        nome: nomeBase ?? nome,
+        precoUnitario: precoBase ?? precoUnitario,
+        quantidade,
+        ...campoAdicionais
+      }
+    }
     const id = Number(pratoId)
     if (!Number.isSafeInteger(id) || id <= 0) {
       throw new Error(`Selecione um prato do cardápio para "${nome}".`)
     }
-    return { pratoId: id, quantidade }
+    return { pratoId: id, quantidade, ...campoAdicionais }
   })
 }
 

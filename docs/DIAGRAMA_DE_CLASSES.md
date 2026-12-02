@@ -346,3 +346,104 @@ classDiagram
 | [`src/models/queryItems/queryItem.ts`](../src/models/queryItems/queryItem.ts) | `QueryItem` (`queryItem`), `ItemDbRow`, `mapRowToItem` | Camada de acesso a dados (DAO/Repository) da tabela `itens` no SQLite (`SELECT`, `INSERT`, `UPDATE`, `DELETE`). |
 | [`src/models/Usuario.ts`](../src/models/Usuario.ts) | `PERFIS`, `Perfil`, `UsuarioModel`, `NovoUsuarioInput`, `PrimeiroUsuarioInput`, `LinhaUsuario` | Define a entidade de domínio de Usuário, perfis permitidos e estrutura da linha no banco. |
 | [`src/models/queryUser/queryUsuario.ts`](../src/models/queryUser/queryUsuario.ts) | `QueryUsuario` (`queryUsuario`), `paraModelo` | Camada de acesso a dados (DAO/Repository) da tabela `user` no SQLite (`SELECT`, `COUNT`, `INSERT`, `UPDATE`). |
+| [`src/models/decorators/`](../src/models/decorators/index.ts) | `IItemVendavel`, `PratoBase`, `ItemEstoqueBase`, `ItemAvulsoBase`, `ItemVendavelDecorator`, `AdicionalEstoqueDecorator`, `AdicionalLivreDecorator`, `DescontoItemDecorator`, `aplicarDecorators`, `consolidarConsumoItemVendavel` | Implementação do padrão **Decorator** para composição dinâmica de adicionais de estoque, adicionais livres e descontos sobre pratos e itens avulsos de um pedido. |
+
+---
+
+## 4. Padrão Decorator — Prato, Item e Pedido (`src/models/decorators`)
+
+```mermaid
+classDiagram
+    direction TB
+
+    class IItemVendavel {
+        <<interface>>
+        +getDescricao() string
+        +getPrecoUnitario() number
+        +getConsumoEstoque() ConsumoInsumo[]
+    }
+
+    class ConsumoInsumo {
+        <<interface>>
+        +itemId: number
+        +nome: string
+        +quantidade: number
+        +unidade: UnidadeEstoque
+    }
+
+    class PratoBase {
+        -prato: Pick~PratoModel~
+        -precoBase: number
+        -componentesConsumo: ConsumoInsumo[]
+        +getPratoId() number
+        +getDescricao() string
+        +getPrecoUnitario() number
+        +getConsumoEstoque() ConsumoInsumo[]
+    }
+
+    class ItemEstoqueBase {
+        -insumo: Pick~ItemModel~
+        -precoUnitario: number
+        +getItemId() number
+        +getDescricao() string
+        +getPrecoUnitario() number
+        +getConsumoEstoque() ConsumoInsumo[]
+    }
+
+    class ItemAvulsoBase {
+        -nome: string
+        -precoUnitario: number
+        +getDescricao() string
+        +getPrecoUnitario() number
+        +getConsumoEstoque() ConsumoInsumo[]
+    }
+
+    class ItemVendavelDecorator {
+        <<abstract>>
+        #itemDecorado: IItemVendavel
+        +getDescricao() string
+        +getPrecoUnitario() number
+        +getConsumoEstoque() ConsumoInsumo[]
+    }
+
+    class AdicionalEstoqueDecorator {
+        -insumo: ConsumoInsumo
+        -precoAdicional: number
+        -rotulo: string
+        +getDescricao() string
+        +getPrecoUnitario() number
+        +getConsumoEstoque() ConsumoInsumo[]
+    }
+
+    class AdicionalLivreDecorator {
+        -descricaoAdicional: string
+        -precoAdicional: number
+        +getDescricao() string
+        +getPrecoUnitario() number
+    }
+
+    class DescontoItemDecorator {
+        -percentual: number
+        -motivo: string
+        +getDescricao() string
+        +getPrecoUnitario() number
+    }
+
+    class QueryPedido {
+        <<repository>>
+        +criar(mesa, itens, atendenteNome) PedidoModel
+        +atualizar(idPedido, itens) PedidoModel
+        +fechar(idPedido, responsavel) FechamentoPedido
+    }
+
+    IItemVendavel <|.. PratoBase
+    IItemVendavel <|.. ItemEstoqueBase
+    IItemVendavel <|.. ItemAvulsoBase
+    IItemVendavel <|.. ItemVendavelDecorator
+    ItemVendavelDecorator o--> IItemVendavel : decora
+    ItemVendavelDecorator <|-- AdicionalEstoqueDecorator
+    ItemVendavelDecorator <|-- AdicionalLivreDecorator
+    ItemVendavelDecorator <|-- DescontoItemDecorator
+    IItemVendavel ..> ConsumoInsumo : retorna
+    QueryPedido ..> IItemVendavel : compõe e baixa estoque
+```

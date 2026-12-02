@@ -1,6 +1,6 @@
 import type { NovoItemDTO } from '../models/Item'
-import type { ItemPedidoEntrada } from '../models/Pedido'
-import type { ComponentePratoInput, NovoPratoInput } from '../models/Prato'
+import type { AdicionalItemPedidoEntrada, ItemPedidoEntrada } from '../models/Pedido'
+import type { ComponentePratoInput, NovoComponenteCadastradoInput, NovoPratoInput } from '../models/Prato'
 import { unidadeEstoqueValida, type UnidadeEstoque } from '../models/Unidade'
 import { PERFIS, type NovoUsuarioInput, type PrimeiroUsuarioInput } from '../models/Usuario'
 
@@ -77,32 +77,74 @@ export function novoUsuarioIpc(valor: unknown): NovoUsuarioInput {
   return { ...primeiroUsuarioIpc(dados), perfil }
 }
 
+export function adicionaisPedidoIpc(valor: unknown): AdicionalItemPedidoEntrada[] {
+  if (valor === undefined) return []
+  if (!Array.isArray(valor)) {
+    throw new Error('A lista de adicionais do item é inválida.')
+  }
+  return Array.from(valor, (entrada): AdicionalItemPedidoEntrada => {
+    const dados = registroIpc(entrada)
+    if (dados.tipo === 'estoque') {
+      return {
+        tipo: 'estoque',
+        itemId: idIpc(dados.itemId, 'Item do estoque'),
+        quantidade: numeroPositivoIpc(dados.quantidade, 'A quantidade do adicional'),
+        ...(dados.unidade === undefined ? {} : { unidade: unidadeIpc(dados.unidade) }),
+        precoAdicional: numeroIpc(dados.precoAdicional, 'O preço do adicional'),
+        ...(dados.descricao === undefined ? {} : { descricao: textoIpc(dados.descricao, 'A descrição do adicional') })
+      }
+    }
+    if (dados.tipo === 'livre') {
+      return {
+        tipo: 'livre',
+        descricao: textoIpc(dados.descricao, 'A descrição do adicional'),
+        precoAdicional: numeroIpc(dados.precoAdicional, 'O preço do adicional')
+      }
+    }
+    if (dados.tipo === 'desconto') {
+      const percentual = numeroPositivoIpc(dados.percentual, 'O percentual de desconto')
+      if (percentual > 100) {
+        throw new Error('O percentual de desconto do item deve ser maior que zero e no máximo 100%.')
+      }
+      return {
+        tipo: 'desconto',
+        percentual,
+        ...(dados.descricao === undefined ? {} : { descricao: textoIpc(dados.descricao, 'A descrição do desconto') })
+      }
+    }
+    throw new Error('Tipo de adicional inválido.')
+  })
+}
+
 export function itensPedidoIpc(valor: unknown): ItemPedidoEntrada[] {
   return Array.from(arrayIpc(valor, 'A lista de itens do pedido'), (entrada): ItemPedidoEntrada => {
-    const { pratoId, itemId, quantidade, nome, precoUnitario } = registroIpc(entrada)
+    const { pratoId, itemId, quantidade, nome, precoUnitario, adicionais } = registroIpc(entrada)
     const qtd = numeroPositivoIpc(quantidade, 'A quantidade do item')
+    const adicionaisValidados = adicionaisPedidoIpc(adicionais)
+    const campoAdicionais = adicionaisValidados.length > 0 ? { adicionais: adicionaisValidados } : {}
     if (pratoId == null) {
       return {
         pratoId,
         itemId: itemId === undefined ? undefined : idIpc(itemId, 'Item do estoque'),
         quantidade: qtd,
         nome: textoIpc(nome, 'O nome do item avulso'),
-        precoUnitario: numeroIpc(precoUnitario, 'O preço unitário do item avulso')
+        precoUnitario: numeroIpc(precoUnitario, 'O preço unitário do item avulso'),
+        ...campoAdicionais
       }
     }
-    return { pratoId: idIpc(pratoId, 'Identificador de prato'), quantidade: qtd }
+    return { pratoId: idIpc(pratoId, 'Identificador de prato'), quantidade: qtd, ...campoAdicionais }
   })
 }
 
 export function pratoIpc(valor: unknown): NovoPratoInput {
   const { nome, preco, componentes } = registroIpc(valor)
-  if (!Array.isArray(componentes)) throw new Error('A lista de componentes é inválida.')
-  if (componentes.length === 0) throw new Error('Adicione pelo menos um componente ao prato.')
+  const listaComponentes = componentes === undefined ? [] : componentes
+  if (!Array.isArray(listaComponentes)) throw new Error('A lista de componentes é inválida.')
 
   return {
     nome: textoIpc(nome, 'O nome do prato'),
     preco: numeroPositivoIpc(preco, 'O preço do prato'),
-    componentes: Array.from(componentes, (entrada: unknown): ComponentePratoInput => {
+    componentes: Array.from(listaComponentes, (entrada: unknown): ComponentePratoInput => {
       const { itemId, nome, quantidade, unidade, preco } = registroIpc(entrada)
       return {
         itemId: itemId === undefined ? undefined : idIpc(itemId, 'Identificador de ingrediente'),
@@ -116,5 +158,13 @@ export function pratoIpc(valor: unknown): NovoPratoInput {
             : undefined
       }
     })
+  }
+}
+
+export function componenteCardapioIpc(valor: unknown): NovoComponenteCadastradoInput {
+  const { nome, valor: preco } = registroIpc(valor)
+  return {
+    nome: textoIpc(nome, 'O nome do componente'),
+    valor: numeroIpc(preco, 'O valor do componente')
   }
 }

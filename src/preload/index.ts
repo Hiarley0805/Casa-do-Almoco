@@ -1,6 +1,14 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { CustomApi, EventoNotificacaoItem, ItemPedidoEntrada, PratoData, NovoPratoInput } from './index.d'
+import type {
+  ComponenteCadastradoData,
+  CustomApi,
+  EventoNotificacaoItem,
+  ItemPedidoEntrada,
+  NovoComponenteCadastradoInput,
+  PratoData,
+  NovoPratoInput
+} from './index.d'
 
 // Custom APIs for renderer
 const api: CustomApi = {
@@ -10,6 +18,12 @@ const api: CustomApi = {
   atualizarPrato: (id: number, dados: NovoPratoInput, usuarioId: number): Promise<PratoData> =>
     ipcRenderer.invoke('cardapio:atualizar', { id, dados, usuarioId }),
   removerPrato: (id: number): Promise<boolean> => ipcRenderer.invoke('cardapio:remover', id),
+  listarComponentesCardapio: (): Promise<ComponenteCadastradoData[]> =>
+    ipcRenderer.invoke('cardapio:componentes-listar'),
+  criarComponenteCardapio: (dados: NovoComponenteCadastradoInput): Promise<ComponenteCadastradoData> =>
+    ipcRenderer.invoke('cardapio:componentes-criar', dados),
+  removerComponenteCardapio: (id: number): Promise<boolean> =>
+    ipcRenderer.invoke('cardapio:componentes-remover', id),
 
   listarItens: () => ipcRenderer.invoke('itens:listar'),
   criarItem: (dados) => ipcRenderer.invoke('itens:criar', dados),

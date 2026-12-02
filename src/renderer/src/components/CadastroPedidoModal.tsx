@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 
 import type { ItemPedido, PratoCardapio } from "../views/Pedidos";
+import AdicionaisItemPedido from "./AdicionaisItemPedido";
 import SeletorItemPedido from "./SeletorItemPedido";
-import { arredondarMoedaPedido } from "../../../models/Pedido";
+import { arredondarMoedaPedido, type AdicionalItemPedido } from "../../../models/Pedido";
 import { extrairMensagemErro } from "../utils/erroIpc";
 import {
+  aplicarAdicionaisNoItemFormulario,
   incluirItemFormulario,
   validarQuantidadePrato,
   type ItemFormulario,
@@ -186,6 +188,21 @@ export default function CadastroPedidoModal({
     );
   };
 
+  const alterarAdicionais = (
+    identificador: string,
+    adicionais: AdicionalItemPedido[]
+  ) => {
+    setErro("");
+
+    setItens((anteriores) =>
+      anteriores.map((item) =>
+        item.identificador === identificador
+          ? aplicarAdicionaisNoItemFormulario(item, adicionais)
+          : item
+      )
+    );
+  };
+
   const removerItem = (identificador: string) => {
     setErro("");
 
@@ -265,6 +282,13 @@ export default function CadastroPedidoModal({
         itemId: item.itemId,
         tipo: item.tipo,
         nome: item.nome,
+        ...(item.adicionais?.length
+          ? {
+              nomeBase: item.nomeBase,
+              precoBase: item.precoBase,
+              adicionais: item.adicionais,
+            }
+          : {}),
         quantidade,
         precoUnitario: item.precoUnitario,
         subtotal: arredondarMoedaPedido(quantidade * item.precoUnitario),
@@ -580,6 +604,15 @@ export default function CadastroPedidoModal({
                                 <span className="mt-0.5 block text-[10px] text-gray-400">
                                   {formatarMoeda(item.precoUnitario)} / un.
                                 </span>
+
+                                <AdicionaisItemPedido
+                                  adicionais={item.adicionais}
+                                  editavel
+                                  desabilitado={processando}
+                                  onAlterar={(novos) =>
+                                    alterarAdicionais(item.identificador, novos)
+                                  }
+                                />
                               </td>
 
                               <td className="px-2 py-2.5">

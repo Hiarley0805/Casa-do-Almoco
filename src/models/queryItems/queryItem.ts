@@ -39,6 +39,10 @@ export function mapRowToItem(row: ItemDbRow | undefined | null): ItemModel | nul
   }
 }
 
+function tabelaExiste(db: ReturnType<typeof getDatabase>, nome: string): boolean {
+  return !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(nome)
+}
+
 function unidadesDosComponentes(item: ItemModel): string[] {
   const componentes = getDatabase().prepare(
     'SELECT item_id, nome, unidade FROM cardapio_componentes WHERE item_id = ? OR item_id IS NULL'
@@ -187,6 +191,14 @@ export const QueryItem = {
       if (unidadesDosComponentes(item).some((medida) => !compativeis.includes(medida))) {
         throw new Error('Não é possível alterar a unidade. Há componentes no cardápio com medidas incompatíveis.')
       }
+      if (tabelaExiste(db, 'item_pedido_adicional')) {
+        const adicionaisVinculados = db
+          .prepare('SELECT unidade FROM item_pedido_adicional WHERE item_estoque_id = ?')
+          .all(id) as { unidade: string | null }[]
+        if (adicionaisVinculados.some((adicional) => !adicional.unidade || !compativeis.includes(adicional.unidade))) {
+          throw new Error('Não é possível alterar a unidade. Há adicionais em pedidos com medidas incompatíveis.')
+        }
+      }
 
       db.prepare('UPDATE itens SET unidade = ? WHERE id = ?').run(unidade, id)
       return this.buscarPorId(id)
@@ -201,7 +213,11 @@ export const QueryItem = {
       if (unidadesDosComponentes(item).length > 0) {
         throw new Error('Não é possível remover o item, pois está em uso no cardápio.')
       }
-      if (db.prepare('SELECT 1 FROM item_pedido WHERE item_estoque_id = ? LIMIT 1').get(id)) {
+      if (
+        db.prepare('SELECT 1 FROM item_pedido WHERE item_estoque_id = ? LIMIT 1').get(id) ||
+        (tabelaExiste(db, 'item_pedido_adicional') &&
+          db.prepare('SELECT 1 FROM item_pedido_adicional WHERE item_estoque_id = ? LIMIT 1').get(id))
+      ) {
         throw new Error('Não é possível remover o item, pois está em uso em um pedido ou no histórico.')
       }
       if (item.qtdAtual > 0) {

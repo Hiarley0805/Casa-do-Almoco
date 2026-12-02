@@ -8,6 +8,7 @@ import { ControladorDePedido } from '../controllers/pedidoControllers/Controlado
 import { ControladorDeUsuario } from '../controllers/usuarioControllers/ControladorDeUsuario'
 import { ControladorDeCardapio } from '../controllers/cardapioControllers/ControladorDeCardapio'
 import {
+  componenteCardapioIpc,
   idIpc,
   itensPedidoIpc,
   novoItemIpc,
@@ -204,6 +205,13 @@ app.whenReady().then(async () => {
     )
   })
   ipcMain.handle('cardapio:remover', (_, id: unknown) => ControladorDeCardapio.removerPrato(idIpc(id)))
+  ipcMain.handle('cardapio:componentes-listar', () => ControladorDeCardapio.listarComponentesCadastrados())
+  ipcMain.handle('cardapio:componentes-criar', (_, dados: unknown) =>
+    ControladorDeCardapio.criarComponenteCadastrado(componenteCardapioIpc(dados))
+  )
+  ipcMain.handle('cardapio:componentes-remover', (_, id: unknown) =>
+    ControladorDeCardapio.removerComponenteCadastrado(idIpc(id))
+  )
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))

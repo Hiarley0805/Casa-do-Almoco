@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 
 import type { ItemData } from '../../../preload/index.d';
 import type { UnidadeComponente } from '../../../models/Prato';
-import type { ComponentePrato } from '../views/Cardapio';
+import type { ComponenteCadastrado, ComponentePrato } from '../views/Cardapio';
 import CustoIngredientePrato from './CustoIngredientePrato';
 import SeletorIngredientePrato from './SeletorIngredientePrato';
 import {
   normalizarPrecoDigitado,
   opcoesUnidade,
   parseDecimal,
+  selecionarComponenteCadastrado,
   selecionarInsumo,
   validarComponentes,
   type ComponenteFormulario,
@@ -28,6 +29,7 @@ interface Props {
   prato: Prato | null;
   usuarioId: string;
   insumos: ItemData[];
+  componentesCadastrados?: ComponenteCadastrado[];
   onClose: () => void;
   onSave: (prato: Prato) => Promise<boolean | void>;
   onDelete: (id: string) => Promise<boolean | void>;
@@ -49,6 +51,7 @@ export default function DetalhesPratoModal({
   prato,
   usuarioId,
   insumos,
+  componentesCadastrados = [],
   onClose,
   onSave,
   onDelete,
@@ -366,9 +369,13 @@ export default function DetalhesPratoModal({
                             <SeletorIngredientePrato
                               componente={item}
                               insumos={insumos}
+                              componentesCadastrados={componentesCadastrados}
                               desabilitado={!editando || salvando}
                               onSelecionar={(insumo) =>
                                 atualizarComponente(index, selecionarInsumo(item, insumo))
+                              }
+                              onSelecionarComponenteCadastrado={(cadastrado) =>
+                                atualizarComponente(index, selecionarComponenteCadastrado(item, cadastrado))
                               }
                             />
                           </label>

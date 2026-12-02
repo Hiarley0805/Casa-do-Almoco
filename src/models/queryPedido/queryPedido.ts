@@ -1,15 +1,35 @@
 import { getDatabase } from '../../main/database'
 import { ErroEstoque, type ItemModel } from '../Item'
-import { arredondarQtd, unidadeEstoqueValida, validarCasasDecimaisQtd } from '../Unidade'
+import {
+  arredondarQtd,
+  converterQuantidade,
+  unidadeEstoqueValida,
+  validarCasasDecimaisQtd,
+  type UnidadeEstoque
+} from '../Unidade'
 import {
   arredondarMoedaPedido,
   consolidarItensPedido,
+  normalizarAdicionaisEntrada,
   normalizarItemAvulso,
   quantidadeParaBaixa,
+  type AdicionalItemPedido,
+  type AdicionalItemPedidoEntrada,
   type ItemPedidoEntrada,
   type ItensDoPedido,
-  type PedidoModel
+  type PedidoModel,
+  type TipoAdicionalPedido
 } from '../Pedido'
+import {
+  ItemAvulsoBase,
+  ItemEstoqueBase,
+  PratoBase,
+  aplicarDecorators,
+  consolidarConsumoItemVendavel,
+  type AdicionalResolvido,
+  type ConsumoInsumo,
+  type IItemVendavel
+} from '../decorators'
 import { QueryCardapio, quantidadeEmEstoque } from '../queryCardapio/queryCardapio'
 import { QueryFinanceiro } from '../queryFinanceiro/queryFinanceiro'
 import { QueryItem } from '../queryItems/queryItem'
@@ -33,6 +53,27 @@ export interface ItemPedidoRow {
   item_estoque_id: number | null
   quantidade: number
   preco_unitario: number
+  preco_base?: number | null
+}
+
+export interface ItemPedidoAdicionalRow {
+  id: number
+  id_item_pedido: number
+  tipo: TipoAdicionalPedido
+  item_estoque_id: number | null
+  descricao: string
+  quantidade: number
+  unidade: string | null
+  valor: number
+}
+
+interface AdicionalPersistir {
+  tipo: TipoAdicionalPedido
+  itemEstoqueId: number | null
+  descricao: string
+  quantidade: number
+  unidade: string | null
+  valor: number
 }
 
 export type { ItemPedidoEntrada } from '../Pedido'
@@ -44,17 +85,82 @@ function paraIsoUtc(valor: string | null): string | null {
   return `${valor.replace(' ', 'T')}Z`
 }
 
-function mapearItemPedido(row: ItemPedidoRow, nomePrato?: string): ItensDoPedido {
+function mapearAdicionalRow(row: ItemPedidoAdicionalRow): AdicionalItemPedido {
+  return {
+    id: row.id,
+    tipo: row.tipo,
+    ...(row.item_estoque_id !== null ? { itemId: row.item_estoque_id } : {}),
+    descricao: row.descricao,
+    quantidade: Number(row.quantidade),
+    ...(row.unidade !== null ? { unidade: row.unidade } : {}),
+    valor: arredondarMoedaPedido(Number(row.valor))
+  }
+}
+
+function formatarDescricaoDecorada(
+  nomeBase: string,
+  precoBase: number,
+  adicionais: readonly AdicionalItemPedido[]
+): string {
+  const resolvidos: AdicionalResolvido[] = adicionais.map((adicional): AdicionalResolvido => {
+    if (adicional.tipo === 'estoque') {
+      const unidade: UnidadeEstoque = unidadeEstoqueValida(adicional.unidade) ? adicional.unidade : 'unid.'
+      return {
+        tipo: 'estoque',
+        insumo: {
+          itemId: adicional.itemId ?? 0,
+          nome: adicional.descricao,
+          quantidade: adicional.quantidade,
+          unidade
+        },
+        precoAdicional: adicional.valor,
+        descricao: adicional.descricao
+      }
+    }
+    if (adicional.tipo === 'livre') {
+      return { tipo: 'livre', descricao: adicional.descricao, precoAdicional: adicional.valor }
+    }
+    return {
+      tipo: 'desconto',
+      percentual: adicional.valor,
+      descricao: adicional.descricao || undefined
+    }
+  })
+  return aplicarDecorators(new ItemAvulsoBase(nomeBase, precoBase), resolvidos).getDescricao()
+}
+
+function mapearItemPedido(
+  row: ItemPedidoRow,
+  nomePrato?: string,
+  adicionais: AdicionalItemPedido[] = []
+): ItensDoPedido {
   const quantidade = Number(row.quantidade)
   const precoUnitario = arredondarMoedaPedido(Number(row.preco_unitario))
+  const nomeBase = row.nome_avulso ?? nomePrato ?? `Prato #${row.id_prato}`
+  if (adicionais.length === 0) {
+    return {
+      id: row.id_item_pedido,
+      pratoId: row.id_prato,
+      itemId: row.item_estoque_id ?? undefined,
+      nome: nomeBase,
+      precoUnitario,
+      quantidade,
+      subTotal: arredondarMoedaPedido(quantidade * precoUnitario)
+    }
+  }
+
+  const precoBase = arredondarMoedaPedido(Number(row.preco_base ?? row.preco_unitario))
   return {
     id: row.id_item_pedido,
     pratoId: row.id_prato,
     itemId: row.item_estoque_id ?? undefined,
-    nome: row.nome_avulso ?? nomePrato ?? `Prato #${row.id_prato}`,
+    nome: formatarDescricaoDecorada(nomeBase, precoBase, adicionais),
+    nomeBase,
+    precoBase,
     precoUnitario,
     quantidade,
-    subTotal: arredondarMoedaPedido(quantidade * precoUnitario)
+    subTotal: arredondarMoedaPedido(quantidade * precoUnitario),
+    adicionais
   }
 }
 
@@ -118,6 +224,8 @@ function validarItem(item: ItemPedidoEntrada): ItemPedidoEntrada {
     throw new Error('Quantidade do item deve ser maior que zero.')
   }
   validarCasasDecimaisQtd(item.quantidade)
+  const adicionais = normalizarAdicionaisEntrada(item.adicionais)
+  const campoAdicionais = adicionais.length > 0 ? { adicionais } : {}
   if (item.pratoId == null) {
     let nome = item.nome
     if (item.itemId !== undefined) {
@@ -126,44 +234,241 @@ function validarItem(item: ItemPedidoEntrada): ItemPedidoEntrada {
       if (!insumo) throw new ErroEstoque('Item avulso não encontrado no estoque.')
       nome = insumo.nome
     }
-    return { ...normalizarItemAvulso(nome, item.precoUnitario, item.itemId), itemId: item.itemId, quantidade: item.quantidade }
+    return {
+      ...normalizarItemAvulso(nome, item.precoUnitario, item.itemId),
+      itemId: item.itemId,
+      quantidade: item.quantidade,
+      ...campoAdicionais
+    }
   }
   if (!Number.isSafeInteger(item.pratoId) || item.pratoId <= 0) {
     throw new Error('Identificador de prato inválido.')
   }
-  return item
+  return { ...item, ...campoAdicionais }
 }
 
-function inserirLinhaPedido(idPedido: number, item: ItemPedidoEntrada, precoAnterior?: number): void {
-  const avulso = item.pratoId == null
-  let preco = item.precoUnitario
-  if (avulso && item.itemId !== undefined) {
-    if (!Number.isSafeInteger(item.itemId) || item.itemId <= 0) throw new Error('Item do estoque inválido.')
-    const insumo = QueryItem.buscarPorId(item.itemId)
-    if (!insumo) throw new ErroEstoque('Item avulso não encontrado no estoque.')
-    quantidadeParaBaixa(item.quantidade, insumo)
+function resolverAdicionaisEntrada(
+  adicionais: readonly AdicionalItemPedidoEntrada[] | undefined,
+  quantidadePedido: number
+): { resolvidos: AdicionalResolvido[]; persistir: AdicionalPersistir[] } {
+  const normalizados = normalizarAdicionaisEntrada(adicionais)
+  const resolvidos: AdicionalResolvido[] = []
+  const persistir: AdicionalPersistir[] = []
+
+  for (const adicional of normalizados) {
+    if (adicional.tipo === 'estoque') {
+      const insumo = QueryItem.buscarPorId(adicional.itemId)
+      if (!insumo) {
+        throw new ErroEstoque('Item adicional não encontrado no estoque.')
+      }
+      const unidade = adicional.unidade ?? insumo.unidade
+      const consumoUnitario = converterQuantidade(adicional.quantidade, unidade, insumo.unidade)
+      if (consumoUnitario === null) {
+        throw new ErroEstoque(
+          `A unidade "${unidade}" de "${adicional.descricao ?? insumo.nome}" é incompatível com a unidade do estoque ("${insumo.unidade}").`
+        )
+      }
+      quantidadeParaBaixa(consumoUnitario * quantidadePedido, insumo)
+      const descricao = adicional.descricao ?? insumo.nome
+      resolvidos.push({
+        tipo: 'estoque',
+        insumo: {
+          itemId: insumo.id,
+          nome: insumo.nome,
+          quantidade: consumoUnitario,
+          unidade: insumo.unidade
+        },
+        precoAdicional: adicional.precoAdicional,
+        descricao
+      })
+      persistir.push({
+        tipo: 'estoque',
+        itemEstoqueId: insumo.id,
+        descricao,
+        quantidade: adicional.quantidade,
+        unidade,
+        valor: adicional.precoAdicional
+      })
+    } else if (adicional.tipo === 'livre') {
+      resolvidos.push({
+        tipo: 'livre',
+        descricao: adicional.descricao,
+        precoAdicional: adicional.precoAdicional
+      })
+      persistir.push({
+        tipo: 'livre',
+        itemEstoqueId: null,
+        descricao: adicional.descricao,
+        quantidade: 1,
+        unidade: null,
+        valor: adicional.precoAdicional
+      })
+    } else {
+      resolvidos.push({
+        tipo: 'desconto',
+        percentual: adicional.percentual,
+        descricao: adicional.descricao
+      })
+      persistir.push({
+        tipo: 'desconto',
+        itemEstoqueId: null,
+        descricao: adicional.descricao ?? '',
+        quantidade: 1,
+        unidade: null,
+        valor: adicional.percentual
+      })
+    }
   }
-  if (!avulso) {
+
+  return { resolvidos, persistir }
+}
+
+function inserirLinhaPedido(idPedido: number, item: ItemPedidoEntrada, precoBaseAnterior?: number): void {
+  const avulso = item.pratoId == null
+  let base: IItemVendavel
+
+  if (avulso) {
+    if (item.itemId !== undefined) {
+      if (!Number.isSafeInteger(item.itemId) || item.itemId <= 0) throw new Error('Item do estoque inválido.')
+      const insumo = QueryItem.buscarPorId(item.itemId)
+      if (!insumo) throw new ErroEstoque('Item avulso não encontrado no estoque.')
+      quantidadeParaBaixa(item.quantidade, insumo)
+      base = new ItemEstoqueBase(insumo, item.precoUnitario)
+    } else {
+      base = new ItemAvulsoBase(item.nome, item.precoUnitario)
+    }
+  } else {
     const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
     if (!prato) throw new Error(`Prato com ID ${item.pratoId} não encontrado no cardápio.`)
+    const componentesConsumo: ConsumoInsumo[] = []
     for (const componente of prato.componentes) {
       const insumo = QueryCardapio.buscarInsumo(componente)
       if (insumo) {
         const porPorcao = quantidadeEmEstoque(componente, insumo.unidade)
         quantidadeParaBaixa(porPorcao * item.quantidade, insumo)
+        componentesConsumo.push({
+          itemId: insumo.id,
+          nome: insumo.nome,
+          quantidade: porPorcao,
+          unidade: insumo.unidade
+        })
       } else if (unidadeEstoqueValida(componente.unidade)) {
         // Sem vínculo inequívoco, a receita ainda define a precisão na sua própria unidade.
         quantidadeParaBaixa(componente.quantidade * item.quantidade, {
-          nome: componente.nome, unidade: componente.unidade
+          nome: componente.nome,
+          unidade: componente.unidade
         })
       }
     }
-    preco = precoAnterior ?? prato.preco
+    base = new PratoBase(prato, componentesConsumo, precoBaseAnterior)
   }
-  getDatabase().prepare(
-    `INSERT INTO item_pedido (id_pedido, id_prato, nome_avulso, quantidade, preco_unitario, item_estoque_id)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(idPedido, item.pratoId ?? null, avulso ? item.nome : null, item.quantidade, preco, avulso ? item.itemId ?? null : null)
+
+  const { resolvidos, persistir } = resolverAdicionaisEntrada(item.adicionais, item.quantidade)
+  const itemVendavel = aplicarDecorators(base, resolvidos)
+  const precoFinal = itemVendavel.getPrecoUnitario()
+  const precoBase = persistir.length > 0 ? base.getPrecoUnitario() : null
+
+  const db = getDatabase()
+  const resultado = db.prepare(
+    `INSERT INTO item_pedido (id_pedido, id_prato, nome_avulso, quantidade, preco_unitario, preco_base, item_estoque_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    idPedido,
+    item.pratoId ?? null,
+    avulso ? base.getDescricao() : null,
+    item.quantidade,
+    precoFinal,
+    precoBase,
+    avulso ? item.itemId ?? null : null
+  )
+
+  if (persistir.length > 0) {
+    const idItemPedido = Number(resultado.lastInsertRowid)
+    const inserirAdicional = db.prepare(
+      `INSERT INTO item_pedido_adicional (id_item_pedido, tipo, item_estoque_id, descricao, quantidade, unidade, valor)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    for (const adicional of persistir) {
+      inserirAdicional.run(
+        idItemPedido,
+        adicional.tipo,
+        adicional.itemEstoqueId,
+        adicional.descricao,
+        adicional.quantidade,
+        adicional.unidade,
+        adicional.valor
+      )
+    }
+  }
+}
+
+function reconstruirItemVendavelParaBaixa(item: ItensDoPedido): IItemVendavel {
+  let base: IItemVendavel
+
+  if (item.pratoId === null) {
+    if (item.itemId !== undefined) {
+      const insumo = QueryItem.buscarPorId(item.itemId)
+      if (!insumo) throw new ErroEstoque('Item avulso não encontrado no estoque.')
+      quantidadeParaBaixa(item.quantidade, insumo)
+      base = new ItemEstoqueBase(insumo, item.precoBase ?? item.precoUnitario)
+    } else {
+      base = new ItemAvulsoBase(item.nomeBase ?? item.nome, item.precoBase ?? item.precoUnitario)
+    }
+  } else {
+    const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
+    if (!prato) {
+      throw new ErroEstoque(`Prato "${item.nome}" não encontrado no cardápio.`)
+    }
+    const componentes = QueryCardapio.componentesParaBaixa(prato)
+    const consumos: ConsumoInsumo[] = componentes.map((componente) => {
+      const insumo = QueryItem.buscarPorId(componente.id)
+      if (!insumo) throw new ErroEstoque(`Insumo #${componente.id} não encontrado no estoque.`)
+      return {
+        itemId: insumo.id,
+        nome: insumo.nome,
+        quantidade: componente.quantidade,
+        unidade: insumo.unidade
+      }
+    })
+    base = new PratoBase(prato, consumos, item.precoBase ?? item.precoUnitario)
+  }
+
+  const adicionaisResolvidos: AdicionalResolvido[] = (item.adicionais ?? []).map((adicional): AdicionalResolvido => {
+    if (adicional.tipo === 'estoque') {
+      if (adicional.itemId === undefined) {
+        throw new ErroEstoque(`Adicional "${adicional.descricao}" sem vínculo de estoque.`)
+      }
+      const insumo = QueryItem.buscarPorId(adicional.itemId)
+      if (!insumo) {
+        throw new ErroEstoque(`Insumo adicional "${adicional.descricao}" não encontrado no estoque.`)
+      }
+      const unidade = adicional.unidade ?? insumo.unidade
+      const consumoUnitario = converterQuantidade(adicional.quantidade, unidade, insumo.unidade)
+      if (consumoUnitario === null) {
+        throw new ErroEstoque(
+          `A unidade "${unidade}" de "${adicional.descricao}" é incompatível com a unidade do estoque ("${insumo.unidade}").`
+        )
+      }
+      quantidadeParaBaixa(consumoUnitario * item.quantidade, insumo)
+      return {
+        tipo: 'estoque',
+        insumo: {
+          itemId: insumo.id,
+          nome: insumo.nome,
+          quantidade: consumoUnitario,
+          unidade: insumo.unidade
+        },
+        precoAdicional: adicional.valor,
+        descricao: adicional.descricao
+      }
+    }
+    if (adicional.tipo === 'livre') {
+      return { tipo: 'livre', descricao: adicional.descricao, precoAdicional: adicional.valor }
+    }
+    return { tipo: 'desconto', percentual: adicional.valor, descricao: adicional.descricao || undefined }
+  })
+
+  return aplicarDecorators(base, adicionaisResolvidos)
 }
 
 function buscarNomesPratosPorIds(idsPratos: number[]): Map<number, string> {
@@ -182,12 +487,36 @@ function buscarNomesPratosPorIds(idsPratos: number[]): Map<number, string> {
   return nomes
 }
 
+function buscarAdicionaisPorItens(idsItensPedido: number[]): Map<number, AdicionalItemPedido[]> {
+  const porItem = new Map<number, AdicionalItemPedido[]>()
+  if (!idsItensPedido.length) return porItem
+
+  const db = getDatabase()
+  const placeholders = idsItensPedido.map(() => '?').join(', ')
+  const rows = db
+    .prepare(`SELECT * FROM item_pedido_adicional WHERE id_item_pedido IN (${placeholders}) ORDER BY id ASC`)
+    .all(...idsItensPedido) as ItemPedidoAdicionalRow[]
+
+  for (const row of rows) {
+    const lista = porItem.get(row.id_item_pedido) ?? []
+    lista.push(mapearAdicionalRow(row))
+    porItem.set(row.id_item_pedido, lista)
+  }
+  return porItem
+}
+
 function mapearItensPedido(rows: ItemPedidoRow[]) {
-  const ids = rows.map((row) => row.id_prato).filter((id) => id !== null)
-  const nomes = buscarNomesPratosPorIds([...new Set(ids)])
+  const idsPratos = rows.map((row) => row.id_prato).filter((id): id is number => id !== null)
+  const idsItens = rows.map((row) => row.id_item_pedido)
+  const nomes = buscarNomesPratosPorIds([...new Set(idsPratos)])
+  const adicionaisPorItem = buscarAdicionaisPorItens(idsItens)
   return rows.map((row) => ({
     idPedido: row.id_pedido,
-    item: mapearItemPedido(row, row.id_prato === null ? undefined : nomes.get(row.id_prato))
+    item: mapearItemPedido(
+      row,
+      row.id_prato === null ? undefined : nomes.get(row.id_prato),
+      adicionaisPorItem.get(row.id_item_pedido) ?? []
+    )
   }))
 }
 
@@ -317,17 +646,21 @@ export const QueryPedido = {
       // Pedido fechado não pode ser alterado nem ter seu valor recalculado
       if (!row || row.status !== 'aberto') return false
 
-      const precosAnteriores = new Map(
-        QueryPedido.buscarItensDoPedido(idPedido)
-          .filter((item) => item.pratoId !== null)
-          .map((item) => [item.pratoId, item.precoUnitario])
-      )
+      const precosBaseAnteriores = new Map<number, number>()
+      for (const itemExistente of QueryPedido.buscarItensDoPedido(idPedido)) {
+        if (itemExistente.pratoId !== null && !precosBaseAnteriores.has(itemExistente.pratoId)) {
+          precosBaseAnteriores.set(
+            itemExistente.pratoId,
+            itemExistente.precoBase ?? itemExistente.precoUnitario
+          )
+        }
+      }
 
       db.prepare('DELETE FROM item_pedido WHERE id_pedido = ?').run(idPedido)
 
       for (const item of consolidados) {
-        const precoAnterior = item.pratoId == null ? undefined : precosAnteriores.get(item.pratoId)
-        inserirLinhaPedido(idPedido, item, precoAnterior)
+        const precoBaseAnterior = item.pratoId == null ? undefined : precosBaseAnteriores.get(item.pratoId)
+        inserirLinhaPedido(idPedido, item, precoBaseAnterior)
       }
 
       // Atualiza o valor do pedido aberto após a alteração dos itens
@@ -365,27 +698,10 @@ export const QueryPedido = {
 
       const consumo = new Map<number, number>()
       for (const item of itensDoPedido) {
-        if (item.pratoId === null) {
-          if (item.itemId !== undefined) {
-            const insumo = QueryItem.buscarPorId(item.itemId)
-            if (!insumo) throw new ErroEstoque('Item avulso não encontrado no estoque.')
-            quantidadeParaBaixa(item.quantidade, insumo)
-            consumo.set(item.itemId, (consumo.get(item.itemId) ?? 0) + item.quantidade)
-          }
-          continue
-        }
-        const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
-        if (!prato) {
-          throw new ErroEstoque(`Prato "${item.nome}" não encontrado no cardápio.`)
-        }
-        const componentes = QueryCardapio.componentesParaBaixa(prato)
-        if (!componentes.length) {
-          throw new ErroEstoque(`Prato "${prato.nome}" não possui composição de estoque definida.`)
-        }
-
-        for (const componente of componentes) {
-          const quantidade = componente.quantidade * item.quantidade
-          consumo.set(componente.id, (consumo.get(componente.id) ?? 0) + quantidade)
+        const itemVendavel = reconstruirItemVendavelParaBaixa(item)
+        const consumosItem = consolidarConsumoItemVendavel(itemVendavel, item.quantidade)
+        for (const [itemId, detalhe] of consumosItem) {
+          consumo.set(itemId, (consumo.get(itemId) ?? 0) + detalhe.quantidade)
         }
       }
 

@@ -1,12 +1,18 @@
 import { useState } from 'react'
 import Cardapio from './Cardapio'
 import type { ComponentePrato, Prato } from './Cardapio'
+import type { DadosNovoComponente } from '../components/CadastroComponenteModal'
 import { useAuth } from '../contexts/AuthContext'
 import AvisoFalhaLeitura from '../components/AvisoFalhaLeitura'
 import { useLeituraIpc } from '../hooks/useLeituraIpc'
 import { usePratos } from '../hooks/usePratos'
 import { extrairMensagemErro } from '../utils/erroIpc'
-import type { ItemData, NovoPratoInput, PratoData } from '../../../preload/index.d'
+import type {
+  ComponenteCadastradoData,
+  ItemData,
+  NovoPratoInput,
+  PratoData
+} from '../../../preload/index.d'
 
 function paraUnidade(unidade: string): ComponentePrato['unidade'] {
   switch (unidade) {
@@ -59,6 +65,7 @@ function paraEntrada(prato: Prato): NovoPratoInput {
 }
 
 const listarInsumos = () => window.api.listarItens()
+const listarComponentesCadastrados = () => window.api.listarComponentesCardapio()
 
 export default function CardapioPage(): React.JSX.Element {
   const { usuario } = useAuth()
@@ -67,6 +74,15 @@ export default function CardapioPage(): React.JSX.Element {
   const {
     valor: insumos, erro: erroEstoque, carregando: carregandoEstoque, recarregar: recarregarEstoque
   } = useLeituraIpc<ItemData[]>(listarInsumos, [], 'Não foi possível carregar os ingredientes do estoque.')
+  const {
+    valor: componentesCadastrados,
+    erro: erroComponentes,
+    recarregar: recarregarComponentes
+  } = useLeituraIpc<ComponenteCadastradoData[]>(
+    listarComponentesCadastrados,
+    [],
+    'Não foi possível carregar os componentes cadastrados.'
+  )
 
   if (!usuario) return <></> // RotaProtegida já impede; guarda de tipo
 
@@ -106,6 +122,30 @@ export default function CardapioPage(): React.JSX.Element {
     }
   }
 
+  const cadastrarComponente = async (dados: DadosNovoComponente): Promise<boolean> => {
+    setErroOperacao(null)
+    try {
+      await window.api.criarComponenteCardapio(dados)
+      await recarregarComponentes()
+      return true
+    } catch (e) {
+      setErroOperacao(extrairMensagemErro(e, 'Não foi possível cadastrar o componente.'))
+      return false
+    }
+  }
+
+  const removerComponente = async (id: number | string): Promise<boolean> => {
+    setErroOperacao(null)
+    try {
+      const ok = await window.api.removerComponenteCardapio(Number(id))
+      await recarregarComponentes()
+      return ok
+    } catch (e) {
+      setErroOperacao(extrairMensagemErro(e, 'Não foi possível remover o componente.'))
+      return false
+    }
+  }
+
   return (
     <div>
       {/* R2: fixo e acima do overlay dos modais (z-[100]), para o erro de duplicidade ser visível */}
@@ -127,16 +167,22 @@ export default function CardapioPage(): React.JSX.Element {
       )}
       {erro && <AvisoFalhaLeitura mensagem={erro} onTentarNovamente={recarregar} />}
       {erroEstoque && <AvisoFalhaLeitura mensagem={erroEstoque} onTentarNovamente={recarregarEstoque} />}
+      {erroComponentes && (
+        <AvisoFalhaLeitura mensagem={erroComponentes} onTentarNovamente={recarregarComponentes} />
+      )}
       {carregando || carregandoEstoque ? (
         <p className="p-6 text-sm text-gray-500">Carregando cardápio...</p>
       ) : (
         <Cardapio
           pratos={pratos.map(paraPrato)}
           insumos={insumos}
+          componentesCadastrados={componentesCadastrados}
           usuarioId={String(usuario.id)}
           onCadastrarPrato={cadastrar}
           onAtualizarPrato={atualizar}
           onExcluirPrato={excluir}
+          onCadastrarComponente={cadastrarComponente}
+          onRemoverComponente={removerComponente}
         />
       )}
     </div>

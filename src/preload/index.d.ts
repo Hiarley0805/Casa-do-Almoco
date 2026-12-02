@@ -1,8 +1,17 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { ItemPedidoEntrada, ItensDoPedido } from '../models/Pedido'
+import type {
+  AdicionalItemPedido,
+  AdicionalItemPedidoEntrada,
+  ItemPedidoEntrada,
+  ItensDoPedido
+} from '../models/Pedido'
 import type { UnidadeEstoque } from '../models/Unidade'
 
-export type { ItemPedidoEntrada } from '../models/Pedido'
+export type {
+  AdicionalItemPedido,
+  AdicionalItemPedidoEntrada,
+  ItemPedidoEntrada
+} from '../models/Pedido'
 
 export interface ItemData {
   id: number
@@ -96,6 +105,18 @@ export interface NovoPratoInput {
   componentes: ComponentePratoInput[]
 }
 
+export interface ComponenteCadastradoData {
+  id: number
+  nome: string
+  valor: number
+  criadoEm: string
+}
+
+export interface NovoComponenteCadastradoInput {
+  nome: string
+  valor: number
+}
+
 export type StatusPedido = 'aberto' | 'fechado'
 
 export type ItemPedidoData = ItensDoPedido
@@ -122,6 +143,9 @@ export interface CustomApi {
   criarPrato: (dados: NovoPratoInput, usuarioId: number) => Promise<PratoData>
   atualizarPrato: (id: number, dados: NovoPratoInput, usuarioId: number) => Promise<PratoData>
   removerPrato: (id: number) => Promise<boolean>
+  listarComponentesCardapio: () => Promise<ComponenteCadastradoData[]>
+  criarComponenteCardapio: (dados: NovoComponenteCadastradoInput) => Promise<ComponenteCadastradoData>
+  removerComponenteCardapio: (id: number) => Promise<boolean>
   listarItens: () => Promise<ItemData[]>
   criarItem: (dados: NovoItemInput) => Promise<ItemData>
   atualizarQuantidade: (id: number, novaQtd: number) => Promise<ItemData>

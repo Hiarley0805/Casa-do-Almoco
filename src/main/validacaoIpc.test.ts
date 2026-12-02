@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   arrayIpc,
+  componenteCardapioIpc,
   idIpc,
   itensPedidoIpc,
   novoItemIpc,
@@ -115,6 +116,27 @@ describe('dados de pedidos', () => {
     expect(itensPedidoIpc([item])).toEqual([item])
   })
 
+  it('valida adicionais de estoque, livre e desconto em itens do pedido', () => {
+    const itens = [
+      {
+        pratoId: 1,
+        quantidade: 1,
+        adicionais: [
+          { tipo: 'estoque' as const, itemId: 3, quantidade: 0.2, unidade: 'kg' as const, precoAdicional: 5, descricao: 'Bacon' },
+          { tipo: 'livre' as const, descricao: 'Molho Especial', precoAdicional: 2.5 },
+          { tipo: 'desconto' as const, percentual: 10, descricao: 'Fidelidade' }
+        ]
+      }
+    ]
+    expect(itensPedidoIpc(itens)).toEqual(itens)
+    expect(() =>
+      itensPedidoIpc([{ pratoId: 1, quantidade: 1, adicionais: [{ tipo: 'invalido' }] }])
+    ).toThrow('Tipo de adicional inválido')
+    expect(() =>
+      itensPedidoIpc([{ pratoId: 1, quantidade: 1, adicionais: [{ tipo: 'desconto', percentual: 120 }] }])
+    ).toThrow('percentual de desconto')
+  })
+
   it.each([
     { itens: [], mensagem: 'lista não vazia' },
     { itens: [null], mensagem: 'Dados da operação inválidos' },
@@ -140,10 +162,22 @@ describe('dados de cardápio', () => {
     expect(pratoIpc({ ...prato, componentes: [legado] }).componentes).toEqual([legado])
   })
 
+  it('aceita prato sem componentes (lista vazia ou omitida)', () => {
+    expect(pratoIpc({ nome: 'Feijoada', preco: 30, componentes: [] })).toEqual({
+      nome: 'Feijoada',
+      preco: 30,
+      componentes: []
+    })
+    expect(pratoIpc({ nome: 'Feijoada', preco: 30 })).toEqual({
+      nome: 'Feijoada',
+      preco: 30,
+      componentes: []
+    })
+  })
+
   it.each([
     { dados: null, mensagem: 'Dados da operação inválidos' },
     { dados: { ...prato, preco: '30' }, mensagem: 'O preço do prato' },
-    { dados: { ...prato, componentes: [] }, mensagem: 'pelo menos um componente' },
     { dados: { ...prato, componentes: {} }, mensagem: 'A lista de componentes é inválida' },
     { dados: { ...prato, componentes: [null] }, mensagem: 'Dados da operação inválidos' },
     { dados: { ...prato, componentes: [{ ...ingrediente, itemId: '1' }] }, mensagem: 'Identificador de ingrediente inválido' },
@@ -152,5 +186,18 @@ describe('dados de cardápio', () => {
     { dados: { ...prato, componentes: [{ ...ingrediente, itemId: undefined, preco: -1 }] }, mensagem: 'O preço do componente' }
   ])('rejeita campos inválidos do prato ($mensagem)', ({ dados, mensagem }) => {
     expect(() => pratoIpc(dados)).toThrow(mensagem)
+  })
+
+  it('valida nome e valor no cadastro de componente do cardápio', () => {
+    expect(componenteCardapioIpc({ nome: 'Bacon Extra', valor: 5.5 })).toEqual({
+      nome: 'Bacon Extra',
+      valor: 5.5
+    })
+    expect(componenteCardapioIpc({ nome: 'Cortesia', valor: 0 })).toEqual({
+      nome: 'Cortesia',
+      valor: 0
+    })
+    expect(() => componenteCardapioIpc({ nome: 123, valor: 5 })).toThrow('O nome do componente')
+    expect(() => componenteCardapioIpc({ nome: 'Bacon', valor: -2 })).toThrow('O valor do componente')
   })
 })
