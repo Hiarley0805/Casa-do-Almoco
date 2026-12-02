@@ -1,4 +1,9 @@
 import { ItemModel, NovoItemDTO, Item } from '../../models/Item'
+import { QueryFinanceiro } from '../../models/queryFinanceiro/queryFinanceiro'
+import {
+  QueryHistoricoEstoque,
+  type MovimentacaoEstoqueModel
+} from '../../models/queryItems/queryHistoricoEstoque'
 import { QueryItem } from '../../models/queryItems/queryItem'
 import { arredondarQtd, unidadeEstoqueValida, unidadeLegada, validarPrecisaoQtd, type UnidadeEstoque } from '../../models/Unidade'
 import { NotificacaoItemDTO } from './itemControllersDto/ItemDTO'
@@ -83,6 +88,10 @@ export const ControladorDeItem = {
     return QueryItem.listarItens()
   },
 
+  listarMovimentacoes(): MovimentacaoEstoqueModel[] {
+    return QueryHistoricoEstoque.listarMovimentacoes()
+  },
+
   obterUltimaAtualizacaoEstoque(): string | null {
     const bruto = QueryItem.buscarUltimaAtualizacao()
     if (!bruto) return null
@@ -164,19 +173,43 @@ export const ControladorDeItem = {
     if (!novoItem) {
       throw new Error('Erro ao recuperar o item recém-criado.')
     }
+    if (novoItem.qtdAtual > 0) {
+      QueryHistoricoEstoque.registrar({
+        itemId: novoItem.id,
+        itemNome: novoItem.nome,
+        tipo: 'ENTRADA',
+        quantidade: novoItem.qtdAtual,
+        unidade: novoItem.unidade,
+        responsavel: 'Cadastro Inicial'
+      })
+    }
     this.notificacao(novoItem)
     return novoItem
   },
 
-  atualizarQuantidade(id: number, novaQtd: number): ItemModel {
+  atualizarQuantidade(id: number, novaQtd: number, responsavel = 'Ajuste Manual'): ItemModel {
     const qtd = Number.isFinite(novaQtd) ? arredondarQtd(novaQtd) : NaN
     if (!Number.isFinite(novaQtd) || !Number.isFinite(qtd) || novaQtd < 0) {
       throw new Error('A quantidade não pode ser negativa.')
     }
 
+    const anterior = QueryItem.buscarPorId(id)
     const itemAtualizado = QueryItem.atualizarQuantidade(id, novaQtd)
     if (!itemAtualizado) {
       throw new Error('Item não encontrado.')
+    }
+    if (anterior) {
+      const variacao = arredondarQtd(itemAtualizado.qtdAtual - anterior.qtdAtual)
+      if (variacao !== 0) {
+        QueryHistoricoEstoque.registrar({
+          itemId: itemAtualizado.id,
+          itemNome: itemAtualizado.nome,
+          tipo: variacao > 0 ? 'ENTRADA' : 'SAIDA',
+          quantidade: Math.abs(variacao),
+          unidade: itemAtualizado.unidade,
+          responsavel
+        })
+      }
     }
     this.notificacao(itemAtualizado)
     return itemAtualizado
@@ -220,7 +253,7 @@ export const ControladorDeItem = {
     return itemAtualizado
   },
 
-  registrarEntrada(id: number, quantidade: number): ItemModel {
+  registrarEntrada(id: number, quantidade: number, responsavel = 'Estoque'): ItemModel {
     const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
     if (!Number.isFinite(qtd) || qtd <= 0) {
       throw new Error('A quantidade deve ser maior que zero.')
@@ -228,11 +261,27 @@ export const ControladorDeItem = {
 
     const item = QueryItem.movimentarQuantidade(id, quantidade)
     if (!item) throw new Error('Item não encontrado.')
+    QueryHistoricoEstoque.registrar({
+      itemId: item.id,
+      itemNome: item.nome,
+      tipo: 'ENTRADA',
+      quantidade: qtd,
+      unidade: item.unidade,
+      responsavel
+    })
+    if (item.preco > 0) {
+      QueryFinanceiro.registrarDespesa(
+        qtd * item.preco,
+        item.categoria,
+        `Entrada de estoque: ${item.nome} (${qtd} ${item.unidade})`,
+        item.id
+      )
+    }
     this.notificacao(item)
     return item
   },
 
-  registrarSaida(id: number, quantidade: number): ItemModel {
+  registrarSaida(id: number, quantidade: number, responsavel = 'Estoque'): ItemModel {
     const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
     if (!Number.isFinite(qtd) || qtd <= 0) {
       throw new Error('A quantidade deve ser maior que zero.')
@@ -240,6 +289,14 @@ export const ControladorDeItem = {
 
     const item = QueryItem.movimentarQuantidade(id, -quantidade)
     if (!item) throw new Error('Item não encontrado.')
+    QueryHistoricoEstoque.registrar({
+      itemId: item.id,
+      itemNome: item.nome,
+      tipo: 'SAIDA',
+      quantidade: qtd,
+      unidade: item.unidade,
+      responsavel
+    })
     this.notificacao(item)
     return item
   },

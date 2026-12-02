@@ -12,6 +12,7 @@ const criarTabelaComponentes = `
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     prato_id INTEGER NOT NULL REFERENCES cardapio_pratos(id) ON DELETE CASCADE,
     item_id INTEGER REFERENCES itens(id),
+    componente_cadastro_id INTEGER REFERENCES cardapio_componentes_cadastro(id) ON DELETE SET NULL,
     nome TEXT NOT NULL CHECK(length(trim(nome)) > 0),
     nome_normalizado TEXT,
     quantidade REAL NOT NULL CHECK(quantidade > 0),
@@ -49,6 +50,7 @@ const criarTabelaItemPedidoAdicional = `
     id_item_pedido INTEGER NOT NULL REFERENCES item_pedido(id_item_pedido) ON DELETE CASCADE,
     tipo TEXT NOT NULL CHECK(tipo IN ('estoque', 'livre', 'desconto')),
     item_estoque_id INTEGER REFERENCES itens(id),
+    componente_cadastro_id INTEGER REFERENCES cardapio_componentes_cadastro(id) ON DELETE SET NULL,
     descricao TEXT NOT NULL DEFAULT '',
     quantidade REAL NOT NULL DEFAULT 1 CHECK(quantidade > 0),
     unidade TEXT,
@@ -58,6 +60,33 @@ const criarTabelaItemPedidoAdicional = `
       OR (tipo = 'livre' AND item_estoque_id IS NULL AND length(trim(descricao)) > 0)
       OR (tipo = 'desconto' AND item_estoque_id IS NULL AND valor > 0 AND valor <= 100)
     )
+  );
+`
+
+const criarTabelaHistoricoEstoque = `
+  CREATE TABLE IF NOT EXISTS historico_item_estoque (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_estoque_id INTEGER NOT NULL REFERENCES itens(id) ON DELETE CASCADE,
+    item_nome TEXT NOT NULL,
+    user_id INTEGER REFERENCES user(id_user) ON DELETE SET NULL,
+    tipo TEXT NOT NULL CHECK(tipo IN ('ENTRADA', 'SAIDA')),
+    quantidade REAL NOT NULL CHECK(quantidade > 0),
+    unidade TEXT NOT NULL,
+    responsavel TEXT NOT NULL DEFAULT 'Sistema',
+    data_hora DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+`
+
+const criarTabelaFinanceiro = `
+  CREATE TABLE IF NOT EXISTS financeiro (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pedido_id INTEGER REFERENCES pedido(id_pedido),
+    item_estoque_id INTEGER REFERENCES itens(id) ON DELETE SET NULL,
+    tipo TEXT NOT NULL CHECK(tipo IN ('receita', 'despesa')),
+    categoria TEXT NOT NULL DEFAULT 'Vendas',
+    valor REAL NOT NULL CHECK(valor > 0),
+    descricao TEXT,
+    criado_em DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 `
 
@@ -214,8 +243,82 @@ function atualizarSchemaCardapio(db: Database.Database): void {
         FROM cardapio_componentes_anterior c LEFT JOIN itens i ON i.id = c.item_id;
         DROP TABLE cardapio_componentes_anterior;
       `)
-    } else if (!colunasComponente.some(({ name }) => name === 'item_id')) {
-      db.exec('ALTER TABLE cardapio_componentes ADD COLUMN item_id INTEGER REFERENCES itens(id)')
+    } else {
+      if (!colunasComponente.some(({ name }) => name === 'item_id')) {
+        db.exec('ALTER TABLE cardapio_componentes ADD COLUMN item_id INTEGER REFERENCES itens(id)')
+      }
+      if (!colunasComponente.some(({ name }) => name === 'componente_cadastro_id')) {
+        db.exec(
+          'ALTER TABLE cardapio_componentes ADD COLUMN componente_cadastro_id INTEGER REFERENCES cardapio_componentes_cadastro(id) ON DELETE SET NULL'
+        )
+      }
+    }
+  }).immediate()
+}
+
+function migrarSchemaComplementar(db: Database.Database): void {
+  db.transaction(() => {
+    const colunasPedido = db.pragma('table_info(pedido)') as { name: string }[]
+    if (colunasPedido.length > 0) {
+      if (!colunasPedido.some(({ name }) => name === 'atendente_nome')) {
+        db.exec('ALTER TABLE pedido ADD COLUMN atendente_nome TEXT')
+      }
+      if (!colunasPedido.some(({ name }) => name === 'fechado_por')) {
+        db.exec('ALTER TABLE pedido ADD COLUMN fechado_por TEXT')
+      }
+      if (!colunasPedido.some(({ name }) => name === 'fechado_em')) {
+        db.exec('ALTER TABLE pedido ADD COLUMN fechado_em TEXT')
+      }
+      if (!colunasPedido.some(({ name }) => name === 'valor')) {
+        db.exec('ALTER TABLE pedido ADD COLUMN valor REAL NOT NULL DEFAULT 0')
+      }
+    }
+
+    const colunasItens = db.pragma('table_info(itens)') as { name: string }[]
+    if (!colunasItens.some(({ name }) => name === 'user_id')) {
+      db.exec('ALTER TABLE itens ADD COLUMN user_id INTEGER REFERENCES user(id_user) ON DELETE SET NULL')
+    }
+
+    const colunasAdicional = db.pragma('table_info(item_pedido_adicional)') as { name: string }[]
+    if (colunasAdicional.length > 0 && !colunasAdicional.some(({ name }) => name === 'componente_cadastro_id')) {
+      db.exec(
+        'ALTER TABLE item_pedido_adicional ADD COLUMN componente_cadastro_id INTEGER REFERENCES cardapio_componentes_cadastro(id) ON DELETE SET NULL'
+      )
+    }
+
+    const colunasFin = db.pragma('table_info(financeiro)') as { name: string; notnull: number }[]
+    const pedidoOpcional = colunasFin.some(({ name, notnull }) => name === 'pedido_id' && notnull === 0)
+    const temItemEstoqueFin = colunasFin.some(({ name }) => name === 'item_estoque_id')
+    const temCategoriaFin = colunasFin.some(({ name }) => name === 'categoria')
+    if (colunasFin.length > 0 && (!pedidoOpcional || !temItemEstoqueFin || !temCategoriaFin)) {
+      const objetos = db
+        .prepare(
+          `SELECT sql FROM sqlite_schema
+           WHERE tbl_name = 'financeiro' AND type IN ('index', 'trigger') AND sql IS NOT NULL`
+        )
+        .all() as { sql: string }[]
+      const lerSequencia = db.prepare('SELECT seq FROM sqlite_sequence WHERE name = ?')
+      const anterior = lerSequencia.get('financeiro') as { seq: number } | undefined
+
+      const selectItemEstoque = temItemEstoqueFin ? 'item_estoque_id' : 'NULL'
+      const selectCategoria = temCategoriaFin
+        ? 'categoria'
+        : "CASE WHEN tipo = 'receita' THEN 'Vendas' ELSE 'Despesas' END"
+
+      db.exec('ALTER TABLE financeiro RENAME TO financeiro_old')
+      db.exec(criarTabelaFinanceiro)
+      db.exec(`
+        INSERT INTO financeiro (id, pedido_id, item_estoque_id, tipo, categoria, valor, descricao, criado_em)
+        SELECT id, pedido_id, ${selectItemEstoque}, tipo, ${selectCategoria}, valor, descricao, criado_em FROM financeiro_old;
+        DROP TABLE financeiro_old;
+      `)
+
+      const atual = lerSequencia.get('financeiro') as { seq: number } | undefined
+      if (anterior && anterior.seq > (atual?.seq ?? 0)) {
+        db.prepare("DELETE FROM sqlite_sequence WHERE name = 'financeiro'").run()
+        db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('financeiro', ?)").run(anterior.seq)
+      }
+      for (const objeto of objetos) db.exec(objeto.sql)
     }
   }).immediate()
 }
@@ -258,6 +361,7 @@ export function initDatabase(): Database.Database {
   db.exec(`
     CREATE TABLE IF NOT EXISTS itens (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER REFERENCES user(id_user) ON DELETE SET NULL,
       nome TEXT NOT NULL,
       categoria TEXT NOT NULL,
       unidade TEXT NOT NULL DEFAULT 'unid.',
@@ -283,6 +387,14 @@ export function initDatabase(): Database.Database {
       perfil TEXT NOT NULL DEFAULT 'Funcionário' CHECK(perfil IN ('Dono', 'Funcionário'))
     );
 
+    CREATE TABLE IF NOT EXISTS cardapio_componentes_cadastro (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome TEXT NOT NULL CHECK(length(trim(nome)) BETWEEN 1 AND 100),
+      nome_normalizado TEXT NOT NULL UNIQUE,
+      valor REAL NOT NULL CHECK(valor >= 0),
+      criado_em DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE TABLE IF NOT EXISTS cardapio_pratos (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       nome TEXT NOT NULL CHECK(length(trim(nome)) BETWEEN 1 AND 100),
@@ -297,14 +409,6 @@ export function initDatabase(): Database.Database {
     );
 
     ${criarTabelaComponentes}
-
-    CREATE TABLE IF NOT EXISTS cardapio_componentes_cadastro (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      nome TEXT NOT NULL CHECK(length(trim(nome)) BETWEEN 1 AND 100),
-      nome_normalizado TEXT NOT NULL UNIQUE,
-      valor REAL NOT NULL CHECK(valor >= 0),
-      criado_em DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
 
     CREATE TRIGGER IF NOT EXISTS trg_atualiza_prato_data
     AFTER UPDATE ON cardapio_pratos
@@ -325,15 +429,9 @@ export function initDatabase(): Database.Database {
 
     ${criarTabelaItemPedido}
 
-    CREATE TABLE IF NOT EXISTS financeiro (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      pedido_id INTEGER NOT NULL,
-      tipo TEXT NOT NULL CHECK(tipo IN ('receita', 'despesa')),
-      valor REAL NOT NULL CHECK(valor > 0),
-      descricao TEXT,
-      criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (pedido_id) REFERENCES pedido(id_pedido)
-    );
+    ${criarTabelaHistoricoEstoque}
+
+    ${criarTabelaFinanceiro}
 
     CREATE UNIQUE INDEX IF NOT EXISTS um_pedido_aberto_por_mesa ON pedido(mesa) WHERE status = 'aberto';
     CREATE TRIGGER IF NOT EXISTS bloquear_alteracao_pedido_fechado
@@ -347,6 +445,7 @@ export function initDatabase(): Database.Database {
   db.exec(criarTabelaItemPedidoAdicional)
   migrarUnidadeEstoque(db)
   atualizarSchemaCardapio(db)
+  migrarSchemaComplementar(db)
 
   /*
   const countRow = db.prepare('SELECT COUNT(*) as count FROM itens').get() as { count: number }

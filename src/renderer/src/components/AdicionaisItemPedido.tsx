@@ -1,12 +1,6 @@
 import { useState } from 'react'
-import type { AdicionalItemPedido, TipoAdicionalPedido } from '../../../models/Pedido'
-import {
-  unidadeAceitaDecimal,
-  unidadesCompativeis,
-  validarPrecisaoQtd,
-  type UnidadeEstoque
-} from '../../../models/Unidade'
-import type { ComponenteCadastradoData, ItemData } from '../../../preload/index.d'
+import type { AdicionalItemPedido } from '../../../models/Pedido'
+import type { ComponenteCadastradoData } from '../../../preload/index.d'
 
 interface Props {
   adicionais?: AdicionalItemPedido[]
@@ -36,35 +30,11 @@ export default function AdicionaisItemPedido({
   onAlterar
 }: Props): React.JSX.Element | null {
   const [aberto, setAberto] = useState(false)
-  const [tipo, setTipo] = useState<TipoAdicionalPedido>('livre')
-  const [estoque, setEstoque] = useState<ItemData[]>([])
-  const [carregandoEstoque, setCarregandoEstoque] = useState(false)
   const [componentesCadastrados, setComponentesCadastrados] = useState<ComponenteCadastradoData[]>([])
   const [componenteSelecionadoId, setComponenteSelecionadoId] = useState('')
-  const [itemEstoqueId, setItemEstoqueId] = useState('')
-  const [unidade, setUnidade] = useState<UnidadeEstoque>('unid.')
-  const [quantidade, setQuantidade] = useState('1')
   const [descricao, setDescricao] = useState('')
   const [valor, setValor] = useState('')
   const [erro, setErro] = useState('')
-
-  const itemSelecionado = estoque.find((item) => String(item.id) === itemEstoqueId)
-  const unidadesDisponiveis = itemSelecionado ? unidadesCompativeis(itemSelecionado.unidade) : []
-
-  async function carregarEstoque(): Promise<void> {
-    if (estoque.length > 0 || carregandoEstoque || typeof window === 'undefined' || !window.api?.listarItens) {
-      return
-    }
-    setCarregandoEstoque(true)
-    try {
-      const lista = await window.api.listarItens()
-      setEstoque(lista)
-    } catch {
-      setErro('Não foi possível carregar os itens do estoque.')
-    } finally {
-      setCarregandoEstoque(false)
-    }
-  }
 
   async function carregarComponentesCadastrados(): Promise<void> {
     if (
@@ -78,7 +48,7 @@ export default function AdicionaisItemPedido({
       const lista = await window.api.listarComponentesCardapio()
       setComponentesCadastrados(lista)
     } catch {
-      // Falha silenciosa: o usuário ainda pode digitar um adicional livre manualmente.
+      // Falha silenciosa: o usuário ainda pode digitar o adicional manualmente.
     }
   }
 
@@ -86,24 +56,7 @@ export default function AdicionaisItemPedido({
     const proximo = !aberto
     setAberto(proximo)
     setErro('')
-    if (proximo && tipo === 'estoque') {
-      void carregarEstoque()
-    } else if (proximo && tipo === 'livre') {
-      void carregarComponentesCadastrados()
-    }
-  }
-
-  function trocarTipo(novoTipo: TipoAdicionalPedido): void {
-    setTipo(novoTipo)
-    setErro('')
-    setDescricao('')
-    setValor('')
-    setQuantidade('1')
-    setItemEstoqueId('')
-    setComponenteSelecionadoId('')
-    if (novoTipo === 'estoque') {
-      void carregarEstoque()
-    } else if (novoTipo === 'livre') {
+    if (proximo) {
       void carregarComponentesCadastrados()
     }
   }
@@ -113,52 +66,23 @@ export default function AdicionaisItemPedido({
     setErro('')
 
     try {
-      let novo: AdicionalItemPedido
+      const desc = descricao.trim().replace(/\s+/g, ' ')
+      if (!desc) throw new Error('Informe a descrição do adicional.')
+      const preco = valor.trim() === '' ? NaN : Number(valor)
+      if (!Number.isFinite(preco) || preco < 0) {
+        throw new Error('Informe um preço adicional válido (>= 0).')
+      }
 
-      if (tipo === 'estoque') {
-        if (!itemSelecionado) throw new Error('Selecione um item do estoque.')
-        const qtd = Number(quantidade)
-        if (!Number.isFinite(qtd) || qtd <= 0) throw new Error('Informe uma quantidade maior que zero.')
-        validarPrecisaoQtd(qtd, unidade)
-        const preco = valor.trim() === '' ? NaN : Number(valor)
-        if (!Number.isFinite(preco) || preco < 0) throw new Error('Informe um preço adicional válido (>= 0).')
-        novo = {
-          tipo: 'estoque',
-          itemId: itemSelecionado.id,
-          descricao: descricao.trim() || itemSelecionado.nome,
-          quantidade: qtd,
-          unidade,
-          valor: Math.round(preco * 100) / 100
-        }
-      } else if (tipo === 'livre') {
-        const desc = descricao.trim().replace(/\s+/g, ' ')
-        if (!desc) throw new Error('Informe a descrição do adicional.')
-        const preco = valor.trim() === '' ? NaN : Number(valor)
-        if (!Number.isFinite(preco) || preco < 0) throw new Error('Informe um preço adicional válido (>= 0).')
-        novo = {
-          tipo: 'livre',
-          descricao: desc,
-          quantidade: 1,
-          valor: Math.round(preco * 100) / 100
-        }
-      } else {
-        const percentual = valor.trim() === '' ? NaN : Number(valor)
-        if (!Number.isFinite(percentual) || percentual <= 0 || percentual > 100) {
-          throw new Error('Informe um percentual entre 0,01 e 100.')
-        }
-        novo = {
-          tipo: 'desconto',
-          descricao: descricao.trim().replace(/\s+/g, ' '),
-          quantidade: 1,
-          valor: Math.round(percentual * 100) / 100
-        }
+      const novo: AdicionalItemPedido = {
+        tipo: 'livre',
+        descricao: desc,
+        quantidade: 1,
+        valor: Math.round(preco * 100) / 100
       }
 
       onAlterar([...adicionais, novo])
       setDescricao('')
       setValor('')
-      setQuantidade('1')
-      setItemEstoqueId('')
       setComponenteSelecionadoId('')
       setAberto(false)
     } catch (error) {
@@ -182,11 +106,7 @@ export default function AdicionaisItemPedido({
           {adicionais.map((adicional, indice) => (
             <span
               key={`${adicional.tipo}-${adicional.descricao}-${indice}`}
-              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                adicional.tipo === 'desconto'
-                  ? 'bg-amber-50 text-amber-700'
-                  : 'bg-[#5b9e31]/10 text-[#4a8527]'
-              }`}
+              className="inline-flex items-center gap-1 rounded bg-[#5b9e31]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#4a8527]"
             >
               <span>{rotuloAdicional(adicional)}</span>
               {editavel && (
@@ -194,7 +114,7 @@ export default function AdicionaisItemPedido({
                   type="button"
                   disabled={desabilitado}
                   onClick={() => remover(indice)}
-                  aria-label={`Remover adicional ${adicional.descricao || 'desconto'}`}
+                  aria-label={`Remover adicional ${adicional.descricao}`}
                   className="ml-0.5 rounded px-0.5 hover:bg-black/10 disabled:opacity-40"
                 >
                   ×
@@ -213,169 +133,59 @@ export default function AdicionaisItemPedido({
             onClick={alternarPainel}
             className="text-[10px] font-semibold text-[#5b9e31] hover:underline disabled:opacity-40"
           >
-            {aberto ? 'Fechar adicionais' : '+ Adicional / Desconto'}
+            {aberto ? 'Fechar adicionais' : '+ Adicional'}
           </button>
 
           {aberto && (
             <div className="mt-1.5 rounded-md border border-gray-200 bg-gray-50 p-2 text-[11px]">
-              <div className="mb-2 flex gap-1">
-                {(
-                  [
-                    ['livre', 'Livre'],
-                    ['estoque', 'Do Estoque'],
-                    ['desconto', 'Desconto (%)']
-                  ] as const
-                ).map(([chave, label]) => (
-                  <button
-                    key={chave}
-                    type="button"
-                    onClick={() => trocarTipo(chave)}
-                    className={`rounded px-2 py-1 text-[10px] font-medium ${
-                      tipo === chave
-                        ? 'bg-[#5b9e31] text-white'
-                        : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-100'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              {tipo === 'estoque' && (
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                {componentesCadastrados.length > 0 && (
                   <select
-                    value={itemEstoqueId}
-                    disabled={desabilitado || carregandoEstoque}
+                    value={componenteSelecionadoId}
+                    disabled={desabilitado}
                     onChange={(event) => {
-                      setItemEstoqueId(event.target.value)
-                      const encontrado = estoque.find((i) => String(i.id) === event.target.value)
-                      if (encontrado) {
-                        setUnidade(encontrado.unidade)
-                        setValor(String(encontrado.preco))
-                        setQuantidade('1')
+                      const selecionadoId = event.target.value
+                      setComponenteSelecionadoId(selecionadoId)
+                      const comp = componentesCadastrados.find((c) => String(c.id) === selecionadoId)
+                      if (comp) {
+                        setDescricao(comp.nome)
+                        setValor(String(comp.valor))
+                        setErro('')
                       }
-                      setErro('')
                     }}
-                    className="rounded border border-gray-300 bg-white px-2 py-1 text-[11px] text-gray-800 sm:col-span-2"
+                    className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-[11px] text-gray-800"
                   >
-                    <option value="">
-                      {carregandoEstoque ? 'Carregando estoque...' : 'Selecione o insumo adicional'}
-                    </option>
-                    {estoque.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.nome} ({item.unidade})
+                    <option value="">Selecionar componente cadastrado (opcional)</option>
+                    {componentesCadastrados.map((comp) => (
+                      <option key={comp.id} value={comp.id}>
+                        {comp.nome} — {formatarMoeda(comp.valor)}
                       </option>
                     ))}
                   </select>
+                )}
 
-                  <div className="flex gap-1">
-                    <input
-                      type="number"
-                      min={unidadeAceitaDecimal(unidade) ? '0.001' : '1'}
-                      step={unidadeAceitaDecimal(unidade) ? '0.001' : '1'}
-                      value={quantidade}
-                      onChange={(event) => setQuantidade(event.target.value)}
-                      placeholder="Qtd."
-                      className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-[11px] text-gray-800"
-                    />
-                    <select
-                      value={unidade}
-                      disabled={!itemSelecionado}
-                      onChange={(event) => setUnidade(event.target.value as UnidadeEstoque)}
-                      className="rounded border border-gray-300 bg-white px-1.5 py-1 text-[11px] text-gray-800"
-                    >
-                      {unidadesDisponiveis.map((u) => (
-                        <option key={u} value={u}>
-                          {u}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_100px]">
+                  <input
+                    type="text"
+                    value={descricao}
+                    onChange={(event) => {
+                      setDescricao(event.target.value)
+                      setComponenteSelecionadoId('')
+                    }}
+                    placeholder="Ex.: Molho especial, Borda recheada"
+                    className="rounded border border-gray-300 bg-white px-2 py-1 text-[11px] text-gray-800"
+                  />
                   <input
                     type="number"
                     min="0"
                     step="0.01"
                     value={valor}
                     onChange={(event) => setValor(event.target.value)}
-                    placeholder="Preço extra (R$)"
+                    placeholder="Valor (R$)"
                     className="rounded border border-gray-300 bg-white px-2 py-1 text-[11px] text-gray-800"
                   />
                 </div>
-              )}
-
-              {tipo === 'livre' && (
-                <div className="space-y-1.5">
-                  {componentesCadastrados.length > 0 && (
-                    <select
-                      value={componenteSelecionadoId}
-                      disabled={desabilitado}
-                      onChange={(event) => {
-                        const selecionadoId = event.target.value
-                        setComponenteSelecionadoId(selecionadoId)
-                        const comp = componentesCadastrados.find((c) => String(c.id) === selecionadoId)
-                        if (comp) {
-                          setDescricao(comp.nome)
-                          setValor(String(comp.valor))
-                          setErro('')
-                        }
-                      }}
-                      className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-[11px] text-gray-800"
-                    >
-                      <option value="">Selecionar componente cadastrado (opcional)</option>
-                      {componentesCadastrados.map((comp) => (
-                        <option key={comp.id} value={comp.id}>
-                          {comp.nome} — {formatarMoeda(comp.valor)}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_100px]">
-                    <input
-                      type="text"
-                      value={descricao}
-                      onChange={(event) => {
-                        setDescricao(event.target.value)
-                        setComponenteSelecionadoId('')
-                      }}
-                      placeholder="Ex.: Molho especial, Borda recheada"
-                      className="rounded border border-gray-300 bg-white px-2 py-1 text-[11px] text-gray-800"
-                    />
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={valor}
-                      onChange={(event) => setValor(event.target.value)}
-                      placeholder="Valor (R$)"
-                      className="rounded border border-gray-300 bg-white px-2 py-1 text-[11px] text-gray-800"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {tipo === 'desconto' && (
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[1fr_90px]">
-                  <input
-                    type="text"
-                    value={descricao}
-                    onChange={(event) => setDescricao(event.target.value)}
-                    placeholder="Motivo (opcional)"
-                    className="rounded border border-gray-300 bg-white px-2 py-1 text-[11px] text-gray-800"
-                  />
-                  <input
-                    type="number"
-                    min="0.01"
-                    max="100"
-                    step="0.01"
-                    value={valor}
-                    onChange={(event) => setValor(event.target.value)}
-                    placeholder="Desc. %"
-                    className="rounded border border-gray-300 bg-white px-2 py-1 text-[11px] text-gray-800"
-                  />
-                </div>
-              )}
+              </div>
 
               {erro && <p className="mt-1 text-[10px] text-red-600">{erro}</p>}
 

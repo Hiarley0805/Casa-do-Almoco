@@ -7,6 +7,7 @@ import { ControladorDeItem } from '../controllers/itemControllers/ControladorDeI
 import { ControladorDePedido } from '../controllers/pedidoControllers/ControladorDePedido'
 import { ControladorDeUsuario } from '../controllers/usuarioControllers/ControladorDeUsuario'
 import { ControladorDeCardapio } from '../controllers/cardapioControllers/ControladorDeCardapio'
+import { QueryFinanceiro } from '../models/queryFinanceiro/queryFinanceiro'
 import {
   componenteCardapioIpc,
   idIpc,
@@ -122,6 +123,14 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('itens:ultima-atualizacao', () => {
     return ControladorDeItem.obterUltimaAtualizacaoEstoque()
+  })
+
+  ipcMain.handle('itens:movimentacoes', () => {
+    return ControladorDeItem.listarMovimentacoes()
+  })
+
+  ipcMain.handle('financeiro:movimentacoes', () => {
+    return QueryFinanceiro.listarMovimentacoes()
   })
 
   ControladorDeItem.aoNotificar((notificacao, notificacoes) => {

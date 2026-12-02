@@ -10,6 +10,7 @@ import { ControladorDeItem } from '../../itemControllers/ControladorDeItem'
 import { ControladorDeCardapio } from '../../cardapioControllers/ControladorDeCardapio'
 import { ControladorDeUsuario } from '../../usuarioControllers/ControladorDeUsuario'
 import { getDatabase, initDatabase } from '../../../main/database'
+import { QueryFinanceiro } from '../../../models/queryFinanceiro/queryFinanceiro'
 import type { ComponentePratoInput, NovoPratoInput, PratoModel } from '../../../models/Prato'
 import type { ItemModel } from '../../../models/Item'
 
@@ -78,6 +79,7 @@ describe('US6 - Controlador de Pedido', () => {
     const db = getDatabase()
     db.exec(`
       DELETE FROM financeiro;
+      DELETE FROM historico_item_estoque;
       DELETE FROM item_pedido;
       DELETE FROM pedido;
       DELETE FROM cardapio_componentes_cadastro;
@@ -1027,6 +1029,99 @@ describe('US6 - Controlador de Pedido', () => {
       expect(fechado.status).toBe('fechado')
       expect(fechado.valor).toBe(50)
       expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(10)
+    })
+  })
+
+  describe('Histórico de estoque e histórico financeiro', () => {
+    it('registra entradas/saídas no histórico de estoque e receitas/despesas no histórico financeiro', () => {
+      // Entrada de estoque gera movimentação ENTRADA e despesa no financeiro
+      ControladorDeItem.registrarEntrada(refriId, 4, 'Ana')
+      // Saída manual gera movimentação SAIDA
+      ControladorDeItem.registrarSaida(refriId, 1, 'Beto')
+
+      // Fechamento de pedido gera SAIDA de estoque e RECEITA no financeiro
+      const pedido = ControladorDePedido.criarPedido(20, [{ pratoId: pratoRefriId, quantidade: 2 }])
+      ControladorDePedido.fecharPedido(obterIdPedido(pedido), 'caixa_ana')
+
+      const movsEstoque = ControladorDeItem.listarMovimentacoes()
+      expect(movsEstoque).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ itemId: refriId, tipo: 'ENTRADA', quantidade: 4, responsavel: 'Ana' }),
+          expect.objectContaining({ itemId: refriId, tipo: 'SAIDA', quantidade: 1, responsavel: 'Beto' }),
+          expect.objectContaining({
+            itemId: refriId,
+            tipo: 'SAIDA',
+            quantidade: 2,
+            responsavel: `Pedido #${obterIdPedido(pedido)} (caixa_ana)`
+          })
+        ])
+      )
+
+      const movsFinanceiro = QueryFinanceiro.listarMovimentacoes()
+      expect(movsFinanceiro).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            tipo: 'DESPESA',
+            categoria: 'Bebidas',
+            valor: 20, // 4 * R$ 5
+            itemEstoqueId: refriId
+          }),
+          expect.objectContaining({
+            tipo: 'RECEITA',
+            categoria: 'Vendas',
+            valor: 16, // 2 * R$ 8
+            pedidoId: obterIdPedido(pedido)
+          })
+        ])
+      )
+    })
+
+    it('migra tabela financeiro legada preservando registros e integridade de chaves', () => {
+      const db = getDatabase()
+      const pedido = ControladorDePedido.criarPedido(21, [{ pratoId: pratoRefriId, quantidade: 1 }])
+      const idPedido = obterIdPedido(pedido)
+
+      db.exec(`
+        DROP TABLE financeiro;
+        CREATE TABLE financeiro (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          pedido_id INTEGER NOT NULL,
+          tipo TEXT NOT NULL CHECK(tipo IN ('receita', 'despesa')),
+          valor REAL NOT NULL CHECK(valor > 0),
+          descricao TEXT,
+          criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (pedido_id) REFERENCES pedido(id_pedido)
+        );
+      `)
+      db.prepare("INSERT INTO financeiro (pedido_id, tipo, valor, descricao) VALUES (?, 'receita', 8, 'Legado')").run(
+        idPedido
+      )
+
+      initDatabase()
+      expect(db.pragma('foreign_key_check')).toEqual([])
+
+      // Agora aceita despesa sem pedido_id (vinculada a item_estoque_id)
+      QueryFinanceiro.registrarDespesa(25, 'Carnes', 'Reposição', carneId)
+      const lista = QueryFinanceiro.listarMovimentacoes()
+      expect(lista).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ pedidoId: idPedido, tipo: 'RECEITA', categoria: 'Vendas', valor: 8 }),
+          expect.objectContaining({ pedidoId: null, itemEstoqueId: carneId, tipo: 'DESPESA', categoria: 'Carnes', valor: 25 })
+        ])
+      )
+    })
+
+    it('migra tabela pedido legada sem coluna atendente_nome e permite cadastrar novos pedidos', () => {
+      const db = getDatabase()
+      db.exec('ALTER TABLE pedido DROP COLUMN atendente_nome')
+
+      initDatabase()
+      const colunas = db.pragma('table_info(pedido)') as { name: string }[]
+      expect(colunas.some(({ name }) => name === 'atendente_nome')).toBe(true)
+
+      const criado = ControladorDePedido.criarPedido(22, [{ pratoId: pratoRefriId, quantidade: 1 }], 1)
+      expect(criado.mesa).toBe(22)
+      expect(criado.usuarioNome).toBe('Caixa')
     })
   })
 })

@@ -32,6 +32,7 @@ import {
 } from '../decorators'
 import { QueryCardapio, quantidadeEmEstoque } from '../queryCardapio/queryCardapio'
 import { QueryFinanceiro } from '../queryFinanceiro/queryFinanceiro'
+import { QueryHistoricoEstoque } from '../queryItems/queryHistoricoEstoque'
 import { QueryItem } from '../queryItems/queryItem'
 
 export interface PedidoRow {
@@ -706,7 +707,13 @@ export const QueryPedido = {
       }
 
       const insuficientes: string[] = []
-      const baixas: Array<{ id: number; novaQtd: number }> = []
+      const baixas: Array<{
+        id: number
+        novaQtd: number
+        qtdConsumida: number
+        nome: string
+        unidade: UnidadeEstoque
+      }> = []
 
       for (const [id, quantidade] of consumo) {
         const insumo = QueryItem.buscarPorId(id)
@@ -719,7 +726,13 @@ export const QueryPedido = {
             `${insumo.nome} (necessário: ${qtdConsumida}, disponível: ${insumo.qtdAtual} ${insumo.unidade})`
           )
         } else {
-          baixas.push({ id, novaQtd })
+          baixas.push({
+            id,
+            novaQtd,
+            qtdConsumida,
+            nome: insumo.nome,
+            unidade: insumo.unidade
+          })
         }
       }
 
@@ -731,6 +744,14 @@ export const QueryPedido = {
       for (const baixa of baixas) {
         const atualizado = QueryItem.atualizarQuantidade(baixa.id, baixa.novaQtd)
         if (!atualizado) throw new Error(`Não foi possível atualizar o estoque do insumo #${baixa.id}.`)
+        QueryHistoricoEstoque.registrar({
+          itemId: baixa.id,
+          itemNome: baixa.nome,
+          tipo: 'SAIDA',
+          quantidade: baixa.qtdConsumida,
+          unidade: baixa.unidade,
+          responsavel: `Pedido #${idPedido} (${usuario})`
+        })
         if (atualizado.qtdAtual <= atualizado.qtdMinima) itensEmAlerta.push(atualizado)
       }
 

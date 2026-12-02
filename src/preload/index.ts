@@ -40,6 +40,8 @@ const api: CustomApi = {
     ipcRenderer.invoke('itens:saida', { id, quantidade }),
   listarNotificacoes: () => ipcRenderer.invoke('itens:notificacoes'),
   obterUltimaAtualizacaoEstoque: () => ipcRenderer.invoke('itens:ultima-atualizacao'),
+  listarMovimentacoes: () => ipcRenderer.invoke('itens:movimentacoes'),
+  listarMovimentacoesFinanceiras: () => ipcRenderer.invoke('financeiro:movimentacoes'),
   onNotificacaoItem: (callback) => {
     const listener = (_event: unknown, dados: EventoNotificacaoItem): void => callback(dados)
     ipcRenderer.on('itens:notificacao', listener)

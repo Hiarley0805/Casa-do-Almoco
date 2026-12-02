@@ -5,6 +5,8 @@ import type {
   ItemPedidoEntrada,
   ItensDoPedido
 } from '../models/Pedido'
+import type { MovimentacaoFinanceiraModel } from '../models/queryFinanceiro/queryFinanceiro'
+import type { MovimentacaoEstoqueModel } from '../models/queryItems/queryHistoricoEstoque'
 import type { UnidadeEstoque } from '../models/Unidade'
 
 export type {
@@ -12,6 +14,8 @@ export type {
   AdicionalItemPedidoEntrada,
   ItemPedidoEntrada
 } from '../models/Pedido'
+export type MovimentacaoEstoqueData = MovimentacaoEstoqueModel
+export type MovimentacaoFinanceiraData = MovimentacaoFinanceiraModel
 
 export interface ItemData {
   id: number
@@ -157,6 +161,8 @@ export interface CustomApi {
   registrarSaida: (id: number, quantidade: number) => Promise<ItemData>
   listarNotificacoes: () => Promise<NotificacaoItemData[]>
   obterUltimaAtualizacaoEstoque: () => Promise<string | null>
+  listarMovimentacoes: () => Promise<MovimentacaoEstoqueData[]>
+  listarMovimentacoesFinanceiras: () => Promise<MovimentacaoFinanceiraData[]>
   onNotificacaoItem: (callback: (dados: EventoNotificacaoItem) => void) => () => void
   listarUsuarios: () => Promise<UsuarioData[]>
   precisaPrimeiroAcesso: () => Promise<boolean>
