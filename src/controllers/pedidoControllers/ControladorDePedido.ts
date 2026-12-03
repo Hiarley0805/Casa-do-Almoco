@@ -1,11 +1,12 @@
 import { FechamentoPedidoFacade } from '../../models/modelsPedido/facades/FechamentoPedidoFacade'
+import type { IFechamentoPedidoFacade } from '../../models/modelsPedido/facades/IFechamentoPedidoFacade'
+import { normalizarItens, validarMesa } from '../../models/modelsPedido/validacao/validacaoPedido'
+import { QueryPedido } from '../../models/modelsPedido/queryPedido'
 import type {
   FechamentoPedido,
-  IFechamentoPedidoFacade
-} from '../../models/modelsPedido/facades/IFechamentoPedidoFacade'
-import { normalizarItens, validarMesa } from '../../models/modelsPedido/validacao/validacaoPedido'
-import { type ItemPedidoEntrada, type PedidoModel } from '../../models/Pedido'
-import { QueryPedido } from '../../models/modelsPedido/queryPedido'
+  ItemPedidoEntrada,
+  PedidoModel
+} from './ControladorDePedidoDto/ControladorDePedidoDTO'
 
 export type { FechamentoPedido }
 
