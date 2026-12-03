@@ -1,19 +1,14 @@
 import { useEffect, useState } from "react";
 
-import type { ItemData } from '../../../preload/index.d';
-import type { UnidadeComponente } from '../../../models/Prato';
-import type { ComponenteCadastrado, ComponentePrato } from '../views/Cardapio';
-import CustoIngredientePrato from './CustoIngredientePrato';
-import SeletorIngredientePrato from './SeletorIngredientePrato';
-import {
-  normalizarPrecoDigitado,
-  opcoesUnidade,
-  parseDecimal,
-  selecionarComponenteCadastrado,
-  selecionarInsumo,
-  validarComponentes,
-  type ComponenteFormulario,
-} from '../utils/componentesPrato';
+export type UnidadeComponente = "kg" | "g" | "L" | "ml" | "unid.";
+
+export interface ComponentePrato {
+  id?: string;
+  nome: string;
+  quantidade: number;
+  unidade: UnidadeComponente | "";
+  preco: number;
+}
 
 export interface Prato {
   id: string;
@@ -28,12 +23,12 @@ interface Props {
   isOpen: boolean;
   prato: Prato | null;
   usuarioId: string;
-  insumos: ItemData[];
-  componentesCadastrados?: ComponenteCadastrado[];
   onClose: () => void;
   onSave: (prato: Prato) => Promise<boolean | void>;
   onDelete: (id: string) => Promise<boolean | void>;
 }
+
+const unidades: UnidadeComponente[] = ["kg", "g", "L", "ml", "unid."];
 
 const moeda = (valor: number) =>
   valor.toLocaleString("pt-BR", {
@@ -41,17 +36,16 @@ const moeda = (valor: number) =>
     currency: "BRL",
   });
 
-const paraFormulario = (item: ComponentePrato): ComponenteFormulario => ({
-  ...item,
-  quantidade: String(item.quantidade).replace(".", ","),
-});
+const decimal = (valor: string) =>
+  Number(valor.trim().replace(",", "."));
+
+const normalizar = (valor: string) =>
+  valor.trim().replace(/\s+/g, " ").toLocaleLowerCase("pt-BR");
 
 export default function DetalhesPratoModal({
   isOpen,
   prato,
   usuarioId,
-  insumos,
-  componentesCadastrados = [],
   onClose,
   onSave,
   onDelete,
@@ -62,7 +56,7 @@ export default function DetalhesPratoModal({
   const [nome, setNome] = useState("");
   const [preco, setPreco] = useState("");
 
-  const [componentes, setComponentes] = useState<ComponenteFormulario[]>([]);
+  const [componentes, setComponentes] = useState<ComponentePrato[]>([]);
 
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
@@ -75,7 +69,9 @@ export default function DetalhesPratoModal({
     setPreco(String(prato.preco).replace(".", ","));
 
     setComponentes(
-      prato.componentes.map(paraFormulario)
+      prato.componentes.map((item) => ({
+        ...item,
+      }))
     );
 
     setEditando(false);
@@ -83,26 +79,51 @@ export default function DetalhesPratoModal({
     setErro("");
   }, [isOpen, prato]);
 
+  useEffect(() => {
+    if (!erro) return;
+
+    const timer = window.setTimeout(() => {
+      setErro("");
+    }, 5000);
+
+    return () => window.clearTimeout(timer);
+  }, [erro]);
+
   if (!isOpen || !prato) return null;
 
-  const atualizarComponente = (index: number, dados: Partial<ComponenteFormulario>) => {
+  const atualizarComponente = (
+    index: number,
+    campo: keyof ComponentePrato,
+    valor: string | number
+  ) => {
+    setErro("");
     setComponentes((atuais) =>
-      atuais.map((item, i) => i === index ? { ...item, ...dados } : item)
+      atuais.map((item, i) =>
+        i === index
+          ? {
+              ...item,
+              [campo]: valor,
+            }
+          : item
+      )
     );
   };
 
   const adicionarComponente = () => {
+    setErro("");
     setComponentes((atuais) => [
       ...atuais,
       {
         nome: "",
-        quantidade: "",
-        unidade: "unid.",
+        quantidade: 0,
+        unidade: "",
+        preco: 0,
       },
     ]);
   };
 
   const removerComponente = (index: number) => {
+    setErro("");
     setComponentes((atuais) =>
       atuais.filter((_, i) => i !== index)
     );
@@ -113,7 +134,9 @@ export default function DetalhesPratoModal({
     setPreco(String(prato.preco).replace(".", ","));
 
     setComponentes(
-      prato.componentes.map(paraFormulario)
+      prato.componentes.map((item) => ({
+        ...item,
+      }))
     );
 
     setEditando(false);
@@ -124,7 +147,7 @@ export default function DetalhesPratoModal({
     setErro("");
 
     const nomeFinal = nome.trim().replace(/\s+/g, " ");
-    const precoFinal = parseDecimal(preco);
+    const precoFinal = decimal(preco);
 
     if (!nomeFinal) {
       setErro("Informe o nome do prato.");
@@ -150,11 +173,59 @@ export default function DetalhesPratoModal({
       return;
     }
 
-    let componentesValidos: ComponentePrato[];
-    try {
-      componentesValidos = validarComponentes(componentes);
-    } catch (error) {
-      setErro(error instanceof Error ? error.message : "Componentes inválidos.");
+    if (componentes.length === 0) {
+      setErro("Adicione pelo menos um componente.");
+      return;
+    }
+
+    const nomes = componentes.map((item) =>
+      normalizar(item.nome)
+    );
+
+    if (nomes.some((item) => !item)) {
+      setErro("Preencha o nome de todos os componentes.");
+      return;
+    }
+
+    if (new Set(nomes).size !== nomes.length) {
+      setErro("Não é permitido repetir componentes.");
+      return;
+    }
+
+    if (
+      componentes.some(
+        (item) =>
+          !Number.isFinite(item.quantidade) ||
+          item.quantidade <= 0
+      )
+    ) {
+      setErro(
+        "A quantidade de cada componente deve ser maior que zero."
+      );
+      return;
+    }
+
+    if (
+      componentes.some(
+        (item) =>
+          !item.unidade ||
+          !unidades.includes(item.unidade as UnidadeComponente)
+      )
+    ) {
+      setErro("Selecione a unidade de cada componente.");
+      return;
+    }
+
+    if (
+      componentes.some(
+        (item) =>
+          !Number.isFinite(item.preco) ||
+          item.preco <= 0
+      )
+    ) {
+      setErro(
+        "Informe um preço válido para cada componente."
+      );
       return;
     }
 
@@ -165,16 +236,21 @@ export default function DetalhesPratoModal({
         ...prato,
         nome: nomeFinal,
         preco: precoFinal,
-        componentes: componentesValidos,
+        componentes: componentes.map((item) => ({
+          ...item,
+          unidade: item.unidade as UnidadeComponente,
+        })),
         atualizadoPor: usuarioId,
       });
 
       if (resultado !== false) {
         setEditando(false);
       }
-    } catch {
+    } catch (error) {
       setErro(
-        "Não foi possível salvar as alterações. Tente novamente."
+        error instanceof Error && error.message
+          ? error.message
+          : "Não foi possível salvar as alterações. Tente novamente."
       );
     } finally {
       setSalvando(false);
@@ -192,9 +268,11 @@ export default function DetalhesPratoModal({
         setConfirmarExclusao(false);
         onClose();
       }
-    } catch {
+    } catch (error) {
       setErro(
-        "Não foi possível excluir o prato. Tente novamente."
+        error instanceof Error && error.message
+          ? error.message
+          : "Não foi possível excluir o prato. Tente novamente."
       );
     } finally {
       setExcluindo(false);
@@ -300,7 +378,7 @@ export default function DetalhesPratoModal({
                     }
                     disabled={!editando || salvando}
                     maxLength={100}
-                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50 disabled:text-gray-400"
+                    className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50 disabled:text-gray-400"
                   />
                 </label>
 
@@ -312,12 +390,12 @@ export default function DetalhesPratoModal({
                   <input
                     value={preco}
                     onChange={(e) =>
-                      setPreco(normalizarPrecoDigitado(e.target.value))
+                      setPreco(e.target.value)
                     }
                     disabled={!editando || salvando}
                     inputMode="decimal"
                     placeholder="0,00"
-                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50 disabled:text-gray-400"
+                    className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50 disabled:text-gray-400"
                   />
 
                   {!editando && (
@@ -357,65 +435,74 @@ export default function DetalhesPratoModal({
                         key={item.id ?? index}
                         className="rounded-lg border border-gray-200 bg-gray-50/50 p-3"
                       >
-                        <div className={`grid grid-cols-2 gap-3 ${
-                          editando ? 'sm:grid-cols-[repeat(3,minmax(0,1fr))_auto]' : 'sm:grid-cols-3'
-                        }`}>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(140px,1.5fr)_minmax(85px,.7fr)_90px_minmax(100px,.8fr)_auto]">
                           {/* Nome do componente */}
-                          <label className="col-span-full block min-w-0">
+                          <label className="block">
                             <span className="block text-[10px] font-semibold text-gray-400">
                               Componente
                             </span>
 
-                            <SeletorIngredientePrato
-                              componente={item}
-                              insumos={insumos}
-                              componentesCadastrados={componentesCadastrados}
-                              desabilitado={!editando || salvando}
-                              onSelecionar={(insumo) =>
-                                atualizarComponente(index, selecionarInsumo(item, insumo))
+                            <input
+                              value={item.nome}
+                              onChange={(e) =>
+                                atualizarComponente(
+                                  index,
+                                  "nome",
+                                  e.target.value
+                                )
                               }
-                              onSelecionarComponenteCadastrado={(cadastrado) =>
-                                atualizarComponente(index, selecionarComponenteCadastrado(item, cadastrado))
-                              }
+                              disabled={!editando || salvando}
+                              placeholder="Ex.: arroz"
+                              className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50"
                             />
                           </label>
 
                           {/* Quantidade */}
-                          <label className="block min-w-0">
+                          <label className="block">
                             <span className="block text-[10px] font-semibold text-gray-400">
                               Quantidade
                             </span>
 
                             <input
-                              type="text"
-                              inputMode="decimal"
+                              type="number"
+                              min="0.01"
+                              step="any"
                               value={item.quantidade}
                               onChange={(e) =>
-                                atualizarComponente(index, { quantidade: e.target.value })
+                                atualizarComponente(
+                                  index,
+                                  "quantidade",
+                                  Number(e.target.value)
+                                )
                               }
                               disabled={!editando || salvando}
-                              className="mt-1.5 block h-9 w-full rounded-lg border border-gray-200 bg-gray-50 px-2.5 text-xs text-gray-700 placeholder-gray-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#5b9e31] disabled:bg-gray-50"
+                              className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50"
                             />
                           </label>
 
                           {/* Unidade */}
-                          <label className="block min-w-0">
+                          <label className="block">
                             <span className="block text-[10px] font-semibold text-gray-400">
-                              Unidade
+                              Unidade *
                             </span>
 
                             <select
+                              required
                               value={item.unidade}
                               onChange={(e) =>
-                                atualizarComponente(index, { unidade: e.target.value as UnidadeComponente })
+                                atualizarComponente(
+                                  index,
+                                  "unidade",
+                                  e.target.value
+                                )
                               }
                               disabled={!editando || salvando}
-                              className="mt-1.5 block h-9 w-full rounded-lg border border-gray-200 bg-gray-50/50 px-2.5 text-xs text-gray-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#5b9e31] disabled:bg-gray-50"
+                              className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50"
                             >
-                              {!opcoesUnidade(insumos.find((insumo) => insumo.id === item.itemId)).includes(item.unidade) && (
-                                <option value={item.unidade} disabled>{item.unidade} (incompatível)</option>
-                              )}
-                              {opcoesUnidade(insumos.find((insumo) => insumo.id === item.itemId)).map((unidade) => (
+                              <option value="" disabled>
+                                Selecione
+                              </option>
+                              {unidades.map((unidade) => (
                                 <option
                                   key={unidade}
                                   value={unidade}
@@ -426,10 +513,28 @@ export default function DetalhesPratoModal({
                             </select>
                           </label>
 
-                          <CustoIngredientePrato
-                            insumo={insumos.find((insumo) => insumo.id === item.itemId)}
-                            precoRegistrado={item.preco}
-                          />
+                          {/* Preço do componente */}
+                          <label className="block">
+                            <span className="block text-[10px] font-semibold text-gray-400">
+                              Preço (R$)
+                            </span>
+
+                            <input
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              value={item.preco}
+                              onChange={(e) =>
+                                atualizarComponente(
+                                  index,
+                                  "preco",
+                                  Number(e.target.value)
+                                )
+                              }
+                              disabled={!editando || salvando}
+                              className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50"
+                            />
+                          </label>
 
                           {/* Remover componente */}
                           {editando && (
@@ -442,7 +547,7 @@ export default function DetalhesPratoModal({
                               aria-label={`Remover ${
                                 item.nome || "componente"
                               }`}
-                              className="inline-flex h-9 cursor-pointer items-center justify-center self-end justify-self-end rounded-md px-3 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
+                              className="cursor-pointer self-end rounded-md px-2 py-2 text-xs font-semibold text-red-500 hover:bg-red-50"
                             >
                               Remover
                             </button>
