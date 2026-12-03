@@ -1,6 +1,6 @@
 import { FechamentoPedidoFacade } from '../../models/modelsPedido/facades/FechamentoPedidoFacade'
 import type { IFechamentoPedidoFacade } from '../../models/modelsPedido/facades/IFechamentoPedidoFacade'
-import { normalizarItens, validarMesa } from '../../models/modelsPedido/validacao/validacaoPedido'
+import { normalizarItens, validarCriador, validarMesa } from '../../models/modelsPedido/validacao/validacaoPedido'
 import { QueryPedido } from '../../models/modelsPedido/queryPedido'
 import type {
   FechamentoPedido,
@@ -29,7 +29,8 @@ export const ControladorDePedido = {
     return QueryPedido.buscarAbertoPorMesa(mesa)
   },
 
-  criarPedido(mesa: number, itens: ItemPedidoEntrada[]): PedidoModel {
+  criarPedido(mesa: number, itens: ItemPedidoEntrada[], usuarioId: number): PedidoModel {
+    const criador = validarCriador(usuarioId)
     const mesaValida = validarMesa(mesa)
     const aberto = QueryPedido.buscarAbertoPorMesa(mesaValida)
     if (aberto) {
@@ -38,7 +39,7 @@ export const ControladorDePedido = {
 
     const itensValidos = normalizarItens(itens)
     try {
-      const novoPedido = QueryPedido.criar(mesaValida, itensValidos)
+      const novoPedido = QueryPedido.criar(mesaValida, itensValidos, criador)
       if (!novoPedido) throw new Error('Erro ao recuperar o pedido recém-criado.')
       return novoPedido
     } catch (error) {

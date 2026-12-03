@@ -70,6 +70,20 @@ function migrarSchemaItemPedido(db: Database.Database): void {
   }).immediate()
 }
 
+function atualizarSchemaPedido(db: Database.Database): void {
+  db.transaction(() => {
+    const colunasPedido = db.pragma('table_info(pedido)') as { name: string }[]
+
+    // Pedidos anteriores à auditoria ficam com criado_por nulo e nome 'Não informado'.
+    if (!colunasPedido.some(({ name }) => name === 'criado_por')) {
+      db.exec(`
+        ALTER TABLE pedido ADD COLUMN criado_por INTEGER REFERENCES user(id_user) ON DELETE SET NULL;
+        ALTER TABLE pedido ADD COLUMN criado_por_nome TEXT NOT NULL DEFAULT 'Não informado';
+      `)
+    }
+  }).immediate()
+}
+
 function atualizarSchemaCardapio(db: Database.Database): void {
   db.transaction(() => {
     const colunasPrato = db.pragma('table_info(cardapio_pratos)') as { name: string }[]
@@ -204,6 +218,8 @@ export function initDatabase(): Database.Database {
       status TEXT NOT NULL DEFAULT 'aberto' CHECK(status IN ('aberto', 'fechado')),
       valor REAL NOT NULL DEFAULT 0 CHECK(valor >= 0),
       criado_em TEXT NOT NULL,
+      criado_por INTEGER REFERENCES user(id_user) ON DELETE SET NULL,
+      criado_por_nome TEXT NOT NULL DEFAULT 'Não informado',
       fechado_por TEXT,
       fechado_em TEXT
     );
@@ -230,6 +246,7 @@ export function initDatabase(): Database.Database {
   `)
   migrarSchemaItemPedido(db)
   atualizarSchemaCardapio(db)
+  atualizarSchemaPedido(db)
 
   /*
   const countRow = db.prepare('SELECT COUNT(*) as count FROM itens').get() as { count: number }

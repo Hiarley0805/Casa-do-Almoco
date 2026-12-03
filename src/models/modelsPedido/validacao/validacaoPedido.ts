@@ -1,4 +1,7 @@
 import { consolidarItensPedido, type ItemPedidoEntrada } from '../../Pedido'
+import type { AtorAuditoria } from '../../Prato'
+import type { IValidador } from '../../modelsCardapio/validacao/IValidador'
+import { ValidadorDeAtor } from '../../modelsCardapio/validacao/ValidadorDeAtor'
 import { arredondarQtd } from '../estoque/arredondarQtd'
 import {
   ItemAvulsoNormalizador,
@@ -8,9 +11,14 @@ import {
 
 const normalizadorAvulso: NormalizadorDeItemPedido = new ItemAvulsoNormalizador()
 const normalizadorPrato: NormalizadorDeItemPedido = new ItemPratoNormalizador()
+const validadorDeCriador: IValidador<unknown, AtorAuditoria> = new ValidadorDeAtor()
 
 function normalizadorPara(item: ItemPedidoEntrada): NormalizadorDeItemPedido {
   return item.pratoId == null ? normalizadorAvulso : normalizadorPrato
+}
+
+export function validarCriador(usuarioId: unknown): AtorAuditoria {
+  return validadorDeCriador.validar(usuarioId)
 }
 
 export function validarMesa(mesa: unknown): number {

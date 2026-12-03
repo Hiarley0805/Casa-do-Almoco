@@ -5,6 +5,8 @@ export interface PedidoModel {
   itens: ItensDoPedido[]
   valor: number
   criadoEm: Date
+  criadoPorId: number | null
+  criadoPorNome: string
   fechadoEm: Date | null
   fechadoPor: string | null
 }

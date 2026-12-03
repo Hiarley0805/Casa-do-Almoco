@@ -7,6 +7,7 @@ import {
   type ItensDoPedido,
   type PedidoModel
 } from '../Pedido'
+import type { AtorAuditoria } from '../Prato'
 import { QueryCardapio } from '../modelsCardapio/queryCardapio'
 import { QueryFinanceiro } from '../queryFinanceiro/queryFinanceiro'
 import { EstoqueFacade } from './facades/EstoqueFacade'
@@ -17,6 +18,8 @@ export interface PedidoRow {
   status: 'aberto' | 'fechado'
   valor: number // Coluna REAL persistida no banco e incrementada conforme itens entram/são atualizados
   criado_em: string
+  criado_por: number | null
+  criado_por_nome: string
   fechado_em: string | null
   fechado_por: string | null
 }
@@ -62,6 +65,8 @@ function mapearPedido(row: PedidoRow, itens: ItensDoPedido[]): PedidoModel {
     itens,
     valor: valorPersistido,
     criadoEm: new Date(paraIsoUtc(row.criado_em) ?? row.criado_em),
+    criadoPorId: row.criado_por,
+    criadoPorNome: row.criado_por_nome,
     fechadoEm: row.fechado_em ? new Date(paraIsoUtc(row.fechado_em) ?? row.fechado_em) : null,
     fechadoPor: row.fechado_por
   }
@@ -234,7 +239,7 @@ export const QueryPedido = {
     }).immediate()
   },
 
-  criar(mesa: number, itens: ItemPedidoEntrada[]): PedidoModel | null {
+  criar(mesa: number, itens: ItemPedidoEntrada[], criador: AtorAuditoria): PedidoModel | null {
     if (!Number.isInteger(mesa) || mesa <= 0) {
       throw new Error('Identificador de mesa inválido.')
     }
@@ -247,8 +252,11 @@ export const QueryPedido = {
 
     const executar = db.transaction((): number => {
       const resultado = db
-        .prepare("INSERT INTO pedido (mesa, status, valor, criado_em) VALUES (?, 'aberto', 0, ?)")
-        .run(mesa, new Date().toISOString())
+        .prepare(
+          `INSERT INTO pedido (mesa, status, valor, criado_em, criado_por, criado_por_nome)
+           VALUES (?, 'aberto', 0, ?, ?, ?)`
+        )
+        .run(mesa, new Date().toISOString(), criador.id, criador.nome)
       const idPedido = Number(resultado.lastInsertRowid)
 
       for (const item of consolidados) inserirLinhaPedido(idPedido, item)
