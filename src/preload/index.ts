@@ -34,10 +34,10 @@ const api: CustomApi = {
   atualizarUnidade: (id, unidade) => ipcRenderer.invoke('itens:atualizar-unidade', { id, unidade }),
   removerItem: (id: number) => ipcRenderer.invoke('itens:remover', id),
   buscarItemPorId: (id: number) => ipcRenderer.invoke('itens:buscar-id', id),
-  registrarEntrada: (id: number, quantidade: number) =>
-    ipcRenderer.invoke('itens:entrada', { id, quantidade }),
-  registrarSaida: (id: number, quantidade: number) =>
-    ipcRenderer.invoke('itens:saida', { id, quantidade }),
+  registrarEntrada: (id: number, quantidade: number, usuarioId: number) =>
+    ipcRenderer.invoke('itens:entrada', { id, quantidade, usuarioId }),
+  registrarSaida: (id: number, quantidade: number, usuarioId: number) =>
+    ipcRenderer.invoke('itens:saida', { id, quantidade, usuarioId }),
   listarNotificacoes: () => ipcRenderer.invoke('itens:notificacoes'),
   obterUltimaAtualizacaoEstoque: () => ipcRenderer.invoke('itens:ultima-atualizacao'),
   listarMovimentacoes: () => ipcRenderer.invoke('itens:movimentacoes'),

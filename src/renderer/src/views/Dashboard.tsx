@@ -4,6 +4,7 @@ import DetalhesItemModal from '../components/DetalhesItemModal';
 
 import AvisoFalhaLeitura from '../components/AvisoFalhaLeitura';
 import { useLeituraIpc } from '../hooks/useLeituraIpc';
+import { useAuth } from '../contexts/AuthContext';
 
 async function lerDashboard() {
   const [itens, notificacoes, ultimaAtualizacao] = await Promise.all([
@@ -41,6 +42,7 @@ function descreverUltimaAtualizacao(
 }
 
 export default function Dashboard() {
+  const { usuario } = useAuth();
   const {
     valor: { itens, notificacoes, ultimaAtualizacao }, carregando, erro, recarregar: carregarDados
   } = useLeituraIpc<Awaited<ReturnType<typeof lerDashboard>>>(
@@ -61,7 +63,8 @@ export default function Dashboard() {
   // Atualiza o item no banco e sincroniza automaticamente os alertas do Dashboard.
   const handleRegistrarEntrada = async (id: number, quantidade: number) => {
     try {
-      const itemAtualizado = await window.api.registrarEntrada(id, quantidade);
+      if (!usuario) throw new Error('Entre novamente para movimentar o estoque.');
+      const itemAtualizado = await window.api.registrarEntrada(id, quantidade, usuario.id);
       void carregarDados();
 
       // Se foi reabastecido acima do mínimo, o alerta sai automaticamente da lista
@@ -78,7 +81,8 @@ export default function Dashboard() {
 
   const handleRegistrarSaida = async (id: number, quantidade: number) => {
     try {
-      const itemAtualizado = await window.api.registrarSaida(id, quantidade);
+      if (!usuario) throw new Error('Entre novamente para movimentar o estoque.');
+      const itemAtualizado = await window.api.registrarSaida(id, quantidade, usuario.id);
       void carregarDados();
       setItemSelecionado(itemAtualizado);
     } catch (erro) {

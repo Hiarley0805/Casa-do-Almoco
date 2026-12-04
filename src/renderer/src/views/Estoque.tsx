@@ -7,10 +7,12 @@ import PesquisaEstoque from '../validators/pesquisaEstoque';
 
 import AvisoFalhaLeitura from '../components/AvisoFalhaLeitura';
 import { useLeituraIpc } from '../hooks/useLeituraIpc';
+import { useAuth } from '../contexts/AuthContext';
 
 const listarItens = () => window.api.listarItens();
 
 export default function Estoque() {
+  const { usuario } = useAuth();
   // --- ESTADOS DA TELA ---
   const [pesquisa, setPesquisa] = useState('');
   const [categoriaFiltro, setCategoriaFiltro] = useState('Todas as Categorias');
@@ -71,7 +73,8 @@ export default function Estoque() {
   // --- LOGIC DE ATUALIZAÇÃO DE QUANTIDADE NO BANCO ---
   const handleRegistrarEntrada = async (id: number, quantidade: number) => {
     try {
-      const itemAtualizado = await window.api.registrarEntrada(id, quantidade);
+      if (!usuario) throw new Error('Entre novamente para movimentar o estoque.');
+      const itemAtualizado = await window.api.registrarEntrada(id, quantidade, usuario.id);
       setItens((prev) => prev.map((item) => (item.id === id ? itemAtualizado : item)));
       setItemSelecionado(null);
     } catch (erro) {
@@ -82,7 +85,8 @@ export default function Estoque() {
 
   const handleRegistrarSaida = async (id: number, quantidade: number) => {
     try {
-      const itemAtualizado = await window.api.registrarSaida(id, quantidade);
+      if (!usuario) throw new Error('Entre novamente para movimentar o estoque.');
+      const itemAtualizado = await window.api.registrarSaida(id, quantidade, usuario.id);
       setItens((prev) => prev.map((item) => (item.id === id ? itemAtualizado : item)));
       setItemSelecionado(null);
     } catch (erro) {
