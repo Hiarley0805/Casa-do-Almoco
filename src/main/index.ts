@@ -105,13 +105,17 @@ app.whenReady().then(async () => {
   })
 
   ipcMain.handle('itens:entrada', (_, dados: unknown) => {
-    const { id, quantidade } = registroIpc(dados)
-    return ControladorDeItem.registrarEntrada(idIpc(id), numeroPositivoIpc(quantidade, 'A quantidade'))
+    const { id, quantidade, usuarioId } = registroIpc(dados)
+    return ControladorDeItem.registrarEntrada(
+      idIpc(id), numeroPositivoIpc(quantidade, 'A quantidade'), idIpc(usuarioId, 'Identificador de usuário')
+    )
   })
 
   ipcMain.handle('itens:saida', (_, dados: unknown) => {
-    const { id, quantidade } = registroIpc(dados)
-    return ControladorDeItem.registrarSaida(idIpc(id), numeroPositivoIpc(quantidade, 'A quantidade'))
+    const { id, quantidade, usuarioId } = registroIpc(dados)
+    return ControladorDeItem.registrarSaida(
+      idIpc(id), numeroPositivoIpc(quantidade, 'A quantidade'), idIpc(usuarioId, 'Identificador de usuário')
+    )
   })
 
   ipcMain.handle('itens:remover', (_, id: unknown) => ControladorDeItem.removerItem(idIpc(id)))
