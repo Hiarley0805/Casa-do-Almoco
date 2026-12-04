@@ -258,6 +258,10 @@ describe('US6 - Controlador de Pedido', () => {
     ).run().lastInsertRowid)
     const pedido = ControladorDePedido.criarPedido(6, [{ pratoId: pratoRefriId, quantidade: 1 }])
     const fechado = ControladorDePedido.fecharPedido(obterIdPedido(pedido), funcionario).pedido
+    expect(fechado.fechadoPor).toBe('Atendente')
+    expect(ControladorDePedido.listarFechados().find(p => p.id === fechado.id)?.fechadoPor).toBe('Atendente')
+    expect(db.prepare('SELECT fechado_por FROM pedido WHERE id_pedido = ?').get(fechado.id))
+      .toEqual({ fechado_por: String(funcionario) })
     const aberto = ControladorDePedido.criarPedido(7, [{ pratoId: pratoRefriId, quantidade: 1 }])
 
     expect(ControladorDeUsuario.removerUsuario(funcionario)).toBe(true)
@@ -265,6 +269,13 @@ describe('US6 - Controlador de Pedido', () => {
     expect(db.prepare('SELECT valor FROM financeiro WHERE pedido_id = ?').get(fechado.id)).toEqual({ valor: 8 })
     expect(ControladorDePedido.fecharPedido(obterIdPedido(aberto), 1).pedido.status).toBe('fechado')
     expect(db.pragma('foreign_key_check')).toEqual([])
+  })
+
+  it('preserva nomes já gravados no responsável pelo fechamento', () => {
+    const pedido = ControladorDePedido.criarPedido(6, [{ pratoId: pratoRefriId, quantidade: 1 }])
+    const fechado = ControladorDePedido.fecharPedido(obterIdPedido(pedido), 'Ana Caixa').pedido
+    expect(fechado.fechadoPor).toBe('Ana Caixa')
+    expect(ControladorDePedido.buscarPorId(obterIdPedido(fechado))?.fechadoPor).toBe('Ana Caixa')
   })
 
   it('migra item_pedido preservando linhas, chaves, sequência, índices e triggers', () => {
@@ -657,7 +668,8 @@ describe('US6 - Controlador de Pedido', () => {
     ] as const)('converte $receita para $estoque antes da baixa', ({ estoque, receita, saldo, consumo, restante }) => {
       const insumo = ControladorDeItem.criarItem({
         nome: 'Ingrediente da receita', categoria: 'Alimentos Não Perecíveis',
-        unidade: estoque, preco: 5, qtdMinima: 0.05, qtdAtual: saldo
+        unidade: estoque, preco: estoque === 'g' || estoque === 'ml' ? 0.01 : 5,
+        qtdMinima: 0.05, qtdAtual: saldo
       })
       const prato = ControladorDeCardapio.criarPrato({
         nome: 'Porção', preco: 12,
