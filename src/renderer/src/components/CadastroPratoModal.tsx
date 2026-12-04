@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react';
+import type { ItemData } from '../../../preload/index.d';
+import type { ComponenteCadastrado, ComponentePrato } from '../views/Cardapio';
+import {
+  opcoesUnidade,
+  parseDecimal,
+  selecionarComponenteCadastrado,
+  selecionarInsumo,
+  validarComponentes,
+  type ComponenteFormulario,
+} from '../utils/componentesPrato';
+import CustoIngredientePrato from './CustoIngredientePrato';
+import SeletorIngredientePrato from './SeletorIngredientePrato';
 
-export type UnidadeComponente = 'kg' | 'g' | 'L' | 'ml' | 'unid.';
-
-export interface ComponentePrato {
-  id: string;
-  nome: string;
-  quantidade: number;
-  unidade: UnidadeComponente | '';
-  preco: number;
-}
+export type { ComponentePrato };
+export type { UnidadeComponente } from '../../../models/Prato';
 
 export interface DadosNovoPrato {
   nome: string;
@@ -20,17 +25,11 @@ export interface DadosNovoPrato {
 interface Props {
   isOpen: boolean;
   usuarioId: string;
+  insumos?: ItemData[];
+  componentesCadastrados?: ComponenteCadastrado[];
   onClose: () => void;
   onSave: (dados: DadosNovoPrato) => Promise<boolean | void>;
 }
-
-const UNIDADES: UnidadeComponente[] = [
-  'kg',
-  'g',
-  'L',
-  'ml',
-  'unid.',
-];
 
 const MENSAGEM_LIMITE_SUPERADO =
   'Valor dos itens supera o valor do prato, verifique se os valores estão corretos';
@@ -46,37 +45,49 @@ const arredondar2 = (valor: number): number =>
 const formatarDecimalPtBr = (valor: number): string =>
   arredondar2(valor).toFixed(2).replace('.', ',');
 
-const subtotalComponente = (item: ComponentePrato): number => {
-  const qtd = Number.isFinite(item.quantidade) ? item.quantidade : 0;
-  const preco = Number.isFinite(item.preco) ? item.preco : 0;
-  return arredondar2(qtd * preco);
+const converterPreco = (preco: number, de: string, para: string): number => {
+  if ((de === 'kg' && para === 'g') || (de === 'L' && para === 'ml')) {
+    return preco / 1000;
+  }
+  return preco;
 };
 
-const somarComponentes = (lista: ComponentePrato[]): number =>
+const custoUnitario = (item: ComponenteFormulario, insumos: ItemData[]): number => {
+  if (item.itemId !== undefined) {
+    const insumo = insumos.find((opcao) => opcao.id === item.itemId);
+    return insumo ? converterPreco(insumo.preco, insumo.unidade, item.unidade) : 0;
+  }
+  return Number.isFinite(item.preco) ? (item.preco as number) : 0;
+};
+
+const subtotalComponente = (item: ComponenteFormulario, insumos: ItemData[]): number => {
+  const quantidade = parseDecimal(item.quantidade);
+  return arredondar2((Number.isFinite(quantidade) ? quantidade : 0) * custoUnitario(item, insumos));
+};
+
+const somarComponentes = (lista: ComponenteFormulario[], insumos: ItemData[]): number =>
   arredondar2(
-    lista.reduce((total, item) => total + subtotalComponente(item), 0),
+    lista.reduce((total, item) => total + subtotalComponente(item, insumos), 0),
   );
 
-const normalizar = (valor: string) =>
-  valor.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
-
-const novoComponente = (): ComponentePrato => ({
+const novoComponente = (): ComponenteFormulario => ({
   id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
   nome: '',
-  quantidade: 0,
-  unidade: '',
-  preco: 0,
+  quantidade: '',
+  unidade: 'unid.',
 });
 
 export default function CadastroPratoModal({
   isOpen,
   usuarioId,
+  insumos = [],
+  componentesCadastrados = [],
   onClose,
   onSave,
 }: Props) {
   const [nome, setNome] = useState('');
   const [precoTexto, setPrecoTexto] = useState('');
-  const [componentes, setComponentes] = useState<ComponentePrato[]>([]);
+  const [componentes, setComponentes] = useState<ComponenteFormulario[]>([]);
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
 
@@ -133,7 +144,7 @@ export default function CadastroPratoModal({
     }
 
     const candidato = novoComponente();
-    const somaComNovo = somarComponentes([...componentes, candidato]);
+    const somaComNovo = somarComponentes([...componentes, candidato], insumos);
 
     if (somaComNovo > precoPrato) {
       setErro(MENSAGEM_LIMITE_SUPERADO);
@@ -143,49 +154,44 @@ export default function CadastroPratoModal({
     setComponentes((items) => [...items, candidato]);
   };
 
-  const atualizarComponente = (
-    id: string,
-    campo: 'nome' | 'quantidade' | 'unidade' | 'preco',
-    valor: string,
+  const alterarComponente = (
+    id: string | undefined,
+    alterar: (item: ComponenteFormulario) => ComponenteFormulario,
   ) => {
     setErro('');
 
-    setComponentes((atuais) => {
-      const proximos = atuais.map((item) => {
-        if (item.id !== id) return item;
+    const proximos = componentes.map((item) =>
+      item.id === id ? alterar(item) : item,
+    );
+    setComponentes(proximos);
 
-        if (campo === 'nome') {
-          return {
-            ...item,
-            nome: valor,
-          };
-        }
-
-        if (campo === 'unidade') {
-          return {
-            ...item,
-            unidade: valor as UnidadeComponente | '',
-          };
-        }
-
-        const numero = parseNumero(valor);
-
-        return {
-          ...item,
-          [campo]: Number.isFinite(numero) ? numero : 0,
-        };
-      });
-
-      if (campo === 'quantidade' || campo === 'preco') {
-        const precoPrato = obterPrecoPratoAtual();
-        if (precoPrato !== null && somarComponentes(proximos) > precoPrato) {
-          setErro(MENSAGEM_LIMITE_SUPERADO);
-        }
-      }
-
-      return proximos;
-    });
+    const precoPrato = obterPrecoPratoAtual();
+    if (precoPrato !== null && somarComponentes(proximos, insumos) > precoPrato) {
+      setErro(MENSAGEM_LIMITE_SUPERADO);
+    }
   };
+
+  const atualizarComponente = (
+    id: string | undefined,
+    campo: 'quantidade' | 'unidade',
+    valor: string,
+  ) =>
+    alterarComponente(id, (item) =>
+      campo === 'unidade'
+        ? { ...item, unidade: valor as ComponenteFormulario['unidade'] }
+        : { ...item, quantidade: valor },
+    );
+
+  const vincularInsumo = (id: string | undefined, insumo: ItemData) =>
+    alterarComponente(id, (item) => selecionarInsumo(item, insumo));
+
+  const vincularCadastrado = (id: string | undefined, cadastrado: ComponenteCadastrado) =>
+    alterarComponente(id, (item) => selecionarComponenteCadastrado(item, cadastrado));
+
+  const insumoDe = (item: ComponenteFormulario): ItemData | undefined =>
+    item.itemId === undefined
+      ? undefined
+      : insumos.find((opcao) => opcao.id === item.itemId);
 
   const validar = (): DadosNovoPrato | null => {
     const nomeLimpo = nome.trim().replace(/\s+/g, ' ');
@@ -222,54 +228,15 @@ export default function CadastroPratoModal({
       return null;
     }
 
-    if (componentes.some((item) => !item.nome.trim())) {
-      setErro('Informe o nome de todos os componentes.');
+    let componentesValidos: ComponentePrato[];
+    try {
+      componentesValidos = validarComponentes(componentes, true);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Componentes inválidos.');
       return null;
     }
 
-    const nomes = componentes.map((item) =>
-      normalizar(item.nome),
-    );
-
-    if (new Set(nomes).size !== nomes.length) {
-      setErro('Não é permitido repetir componentes no mesmo prato.');
-      return null;
-    }
-
-    if (
-      componentes.some(
-        (item) =>
-          !Number.isFinite(item.quantidade) ||
-          item.quantidade <= 0,
-      )
-    ) {
-      setErro('A quantidade de cada componente deve ser maior que zero.');
-      return null;
-    }
-
-    if (
-      componentes.some(
-        (item) =>
-          !item.unidade ||
-          !UNIDADES.includes(item.unidade as UnidadeComponente),
-      )
-    ) {
-      setErro('Selecione a unidade de todos os componentes.');
-      return null;
-    }
-
-    if (
-      componentes.some(
-        (item) =>
-          !Number.isFinite(item.preco) ||
-          item.preco <= 0,
-      )
-    ) {
-      setErro('O preço de cada componente deve ser maior que zero.');
-      return null;
-    }
-
-    if (somarComponentes(componentes) > arredondar2(preco)) {
+    if (somarComponentes(componentes, insumos) > arredondar2(preco)) {
       setErro(MENSAGEM_LIMITE_SUPERADO);
       return null;
     }
@@ -279,11 +246,7 @@ export default function CadastroPratoModal({
     return {
       nome: nomeLimpo,
       preco,
-      componentes: componentes.map((item) => ({
-        ...item,
-        nome: item.nome.trim().replace(/\s+/g, ' '),
-        unidade: item.unidade as UnidadeComponente,
-      })),
+      componentes: componentesValidos,
       criadoPor: usuarioId,
     };
   };
@@ -431,7 +394,7 @@ export default function CadastroPratoModal({
                   </h3>
 
                   <p className="mt-1 text-[11px] text-gray-400">
-                    Nome, quantidade, unidade e preço de cada item.
+                    Escolha o ingrediente do estoque (ou um componente cadastrado) e informe a quantidade.
                   </p>
                 </div>
 
@@ -455,21 +418,19 @@ export default function CadastroPratoModal({
                       key={item.id}
                       className="grid gap-3 rounded-lg border border-gray-200 bg-gray-50/50 p-3 md:grid-cols-[minmax(120px,1.5fr)_minmax(70px,.7fr)_80px_minmax(90px,.8fr)_auto]"
                     >
-                      {/* NOME */}
-                      <label className="text-[10px] font-semibold text-gray-500">
+                      {/* COMPONENTE (do estoque ou cadastrado) */}
+                      <label className="min-w-0 text-[10px] font-semibold text-gray-500">
                         Componente {index + 1}
 
-                        <input
-                          value={item.nome}
-                          onChange={(event) =>
-                            atualizarComponente(
-                              item.id,
-                              'nome',
-                              event.target.value,
-                            )
+                        <SeletorIngredientePrato
+                          componente={item}
+                          insumos={insumos}
+                          componentesCadastrados={componentesCadastrados}
+                          desabilitado={salvando}
+                          onSelecionar={(insumo) => vincularInsumo(item.id, insumo)}
+                          onSelecionarComponenteCadastrado={(cadastrado) =>
+                            vincularCadastrado(item.id, cadastrado)
                           }
-                          placeholder="Nome do item"
-                          className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
                         />
                       </label>
 
@@ -479,7 +440,7 @@ export default function CadastroPratoModal({
 
                         <input
                           inputMode="decimal"
-                          value={item.quantidade || ''}
+                          value={item.quantidade}
                           onChange={(event) =>
                             atualizarComponente(
                               item.id,
@@ -492,7 +453,7 @@ export default function CadastroPratoModal({
                         />
                       </label>
 
-                      {/* UNIDADE */}
+                      {/* UNIDADE (somente as compatíveis com o estoque) */}
                       <label className="text-[10px] font-semibold text-gray-500">
                         Unidade *
 
@@ -508,10 +469,7 @@ export default function CadastroPratoModal({
                           }
                           className="mt-1.5 w-full rounded-md border border-gray-200 bg-white px-2 py-2 text-xs font-normal text-gray-800 outline-none focus:ring-1 focus:ring-[#5b9e31]"
                         >
-                          <option value="" disabled>
-                            Selecione
-                          </option>
-                          {UNIDADES.map((unidade) => (
+                          {opcoesUnidade(insumoDe(item)).map((unidade) => (
                             <option key={unidade} value={unidade}>
                               {unidade}
                             </option>
@@ -519,24 +477,11 @@ export default function CadastroPratoModal({
                         </select>
                       </label>
 
-                      {/* PREÇO */}
-                      <label className="text-[10px] font-semibold text-gray-500">
-                        Preço (R$)
-
-                        <input
-                          inputMode="decimal"
-                          value={item.preco || ''}
-                          onChange={(event) =>
-                            atualizarComponente(
-                              item.id,
-                              'preco',
-                              event.target.value,
-                            )
-                          }
-                          placeholder="0,00"
-                          className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all"
-                        />
-                      </label>
+                      {/* CUSTO (vem do estoque ou do componente cadastrado) */}
+                      <CustoIngredientePrato
+                        insumo={insumoDe(item)}
+                        precoRegistrado={item.preco}
+                      />
 
                       {/* REMOVER */}
                       <button

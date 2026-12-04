@@ -2,6 +2,7 @@ import { getDatabase } from '../../main/database'
 import {
   normalizarNomeCardapio,
   type AtorAuditoria,
+  type ComponenteCadastradoModel,
   type ComponentePratoModel,
   type PratoModel,
   type PratoPersistir
@@ -19,6 +20,13 @@ interface PratoRow {
   atualizado_por_nome: string | null
   criado_em: string | null
   atualizado_em: string | null
+}
+
+interface ComponenteCadastradoRow {
+  id: number
+  nome: string
+  valor: number
+  criado_em: string | null
 }
 
 interface ComponenteRow {
@@ -47,6 +55,10 @@ function mapearComponente(row: ComponenteRow): ComponentePratoModel {
     preco: row.preco,
     itemId: row.item_id ?? undefined
   }
+}
+
+function mapearComponenteCadastrado(row: ComponenteCadastradoRow): ComponenteCadastradoModel {
+  return { id: row.id, nome: row.nome, valor: row.valor, criadoEm: paraIsoUtc(row.criado_em) }
 }
 
 function mapearPrato(row: PratoRow, componentes: ComponentePratoModel[]): PratoModel {
@@ -158,11 +170,19 @@ export const QueryCardapio = {
 
       const inserirComponente = db.prepare(
         `INSERT INTO cardapio_componentes
-           (prato_id, nome, nome_normalizado, quantidade, unidade, preco)
-         VALUES (?, ?, ?, ?, ?, ?)`
+           (prato_id, item_id, nome, nome_normalizado, quantidade, unidade, preco)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
       for (const c of dados.componentes) {
-        inserirComponente.run(pratoId, c.nome, c.nomeNormalizado, c.quantidade, c.unidade, c.preco)
+        inserirComponente.run(
+          pratoId,
+          c.itemId ?? null,
+          c.nome,
+          c.nomeNormalizado,
+          c.quantidade,
+          c.unidade,
+          c.preco ?? 0
+        )
       }
       return pratoId
     })
@@ -189,11 +209,19 @@ export const QueryCardapio = {
       db.prepare('DELETE FROM cardapio_componentes WHERE prato_id = ?').run(id)
       const inserirComponente = db.prepare(
         `INSERT INTO cardapio_componentes
-           (prato_id, nome, nome_normalizado, quantidade, unidade, preco)
-         VALUES (?, ?, ?, ?, ?, ?)`
+           (prato_id, item_id, nome, nome_normalizado, quantidade, unidade, preco)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
       for (const c of dados.componentes) {
-        inserirComponente.run(id, c.nome, c.nomeNormalizado, c.quantidade, c.unidade, c.preco)
+        inserirComponente.run(
+          id,
+          c.itemId ?? null,
+          c.nome,
+          c.nomeNormalizado,
+          c.quantidade,
+          c.unidade,
+          c.preco ?? 0
+        )
       }
       return true
     })
@@ -205,6 +233,50 @@ export const QueryCardapio = {
   removerPrato(id: number): boolean {
     const db = getDatabase()
     const resultado = db.prepare('DELETE FROM cardapio_pratos WHERE id = ?').run(id)
+    return resultado.changes > 0
+  },
+
+  listarComponentesCadastrados(): ComponenteCadastradoModel[] {
+    const linhas = getDatabase()
+      .prepare(
+        'SELECT id, nome, valor, criado_em FROM cardapio_componentes_cadastro ORDER BY nome_normalizado ASC'
+      )
+      .all() as ComponenteCadastradoRow[]
+    return linhas.map(mapearComponenteCadastrado)
+  },
+
+  buscarComponenteCadastradoPorId(id: number): ComponenteCadastradoModel | null {
+    const linha = getDatabase()
+      .prepare('SELECT id, nome, valor, criado_em FROM cardapio_componentes_cadastro WHERE id = ?')
+      .get(id) as ComponenteCadastradoRow | undefined
+    return linha ? mapearComponenteCadastrado(linha) : null
+  },
+
+  nomeComponenteCadastradoEmUso(nomeNormalizado: string): boolean {
+    return !!getDatabase()
+      .prepare('SELECT 1 FROM cardapio_componentes_cadastro WHERE nome_normalizado = ?')
+      .get(nomeNormalizado)
+  },
+
+  inserirComponenteCadastrado(
+    nome: string,
+    nomeNormalizado: string,
+    valor: number
+  ): ComponenteCadastradoModel {
+    const resultado = getDatabase()
+      .prepare(
+        'INSERT INTO cardapio_componentes_cadastro (nome, nome_normalizado, valor) VALUES (?, ?, ?)'
+      )
+      .run(nome, nomeNormalizado, valor)
+    return QueryCardapio.buscarComponenteCadastradoPorId(
+      Number(resultado.lastInsertRowid)
+    ) as ComponenteCadastradoModel
+  },
+
+  removerComponenteCadastrado(id: number): boolean {
+    const resultado = getDatabase()
+      .prepare('DELETE FROM cardapio_componentes_cadastro WHERE id = ?')
+      .run(id)
     return resultado.changes > 0
   }
 }

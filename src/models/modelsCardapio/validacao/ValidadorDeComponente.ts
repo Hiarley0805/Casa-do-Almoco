@@ -1,5 +1,6 @@
 import { UNIDADES_PERMITIDAS, normalizarNomeCardapio } from '../../Prato'
 import type { ComponentePratoInput, PratoPersistir } from '../../Prato'
+import { unidadeEstoqueValida, validarCasasDecimaisQtd, validarPrecisaoQtd } from '../../Unidade'
 import type { IValidador } from './IValidador'
 import { NOME_MAX, arredondar2, limparNome } from './regrasComuns'
 
@@ -20,18 +21,27 @@ export class ValidadorDeComponente implements IValidador<ComponentePratoInput, C
     if (!(UNIDADES_PERMITIDAS as readonly string[]).includes(c.unidade)) {
       throw new Error(`A unidade do componente "${nomeComp}" é inválida.`)
     }
+    validarCasasDecimaisQtd(c.quantidade)
+    if (unidadeEstoqueValida(c.unidade)) validarPrecisaoQtd(c.quantidade, c.unidade)
+    if (c.itemId !== undefined && (!Number.isSafeInteger(c.itemId) || c.itemId <= 0)) {
+      throw new Error(`O ingrediente "${nomeComp}" não foi encontrado no estoque.`)
+    }
 
-    const precoComp = c.preco === undefined ? 0 : c.preco
-    if (typeof precoComp !== 'number' || !Number.isFinite(precoComp) || precoComp < 0) {
+    const precoComp = c.itemId === undefined ? c.preco : undefined
+    if (
+      precoComp !== undefined &&
+      (typeof precoComp !== 'number' || !Number.isFinite(precoComp) || precoComp < 0)
+    ) {
       throw new Error(`O preço do componente "${nomeComp}" é inválido.`)
     }
 
     return {
+      itemId: c.itemId,
       nome: nomeComp,
       nomeNormalizado: normalizarNomeCardapio(nomeComp),
       quantidade: c.quantidade,
       unidade: c.unidade,
-      preco: arredondar2(precoComp)
+      preco: precoComp === undefined ? undefined : arredondar2(precoComp)
     }
   }
 }

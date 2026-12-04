@@ -1,12 +1,8 @@
-import { normalizarNomeCardapio } from '../../Prato'
+import { mensagemComponenteDuplicado, normalizarNomeCardapio } from '../../Prato'
 import type { ComponentePratoInput, NovoPratoInput, PratoPersistir } from '../../Prato'
 import type { IValidador } from './IValidador'
 import { ValidadorDeComponente, type ComponentePersistir } from './ValidadorDeComponente'
-import { NOME_MAX, arredondar2, limparNome } from './regrasComuns'
-
-function temNoMaximoDuasCasas(valor: number): boolean {
-  return Math.abs(valor * 100 - Math.round(valor * 100)) < 1e-9
-}
+import { NOME_MAX, arredondar2, limparNome, temNoMaximoDuasCasas } from './regrasComuns'
 
 export class ValidadorDePrato implements IValidador<NovoPratoInput, PratoPersistir> {
   private readonly validadorDeComponente: IValidador<ComponentePratoInput, ComponentePersistir>
@@ -38,19 +34,17 @@ export class ValidadorDePrato implements IValidador<NovoPratoInput, PratoPersist
       throw new Error('O preço do prato deve ter no máximo 2 casas decimais.')
     }
 
-    // Componentes (mínimo 0)
     if (!Array.isArray(dados.componentes)) {
       throw new Error('A lista de componentes é inválida.')
     }
-    const componentesEntrada = dados.componentes
     const vistos = new Set<string>()
     const componentes: PratoPersistir['componentes'] = []
 
-    for (const c of componentesEntrada) {
+    for (const c of dados.componentes) {
       const componente = this.validadorDeComponente.validar(c)
 
       if (vistos.has(componente.nomeNormalizado)) {
-        throw new Error(`O componente "${componente.nome}" está duplicado neste prato.`)
+        throw new Error(mensagemComponenteDuplicado(componente.nome))
       }
       vistos.add(componente.nomeNormalizado)
 

@@ -1,8 +1,13 @@
-import type { AtorAuditoria, PratoModel, PratoPersistir } from '../../Prato'
+import type {
+  AtorAuditoria,
+  ComponenteCadastradoModel,
+  PratoModel,
+  PratoPersistir
+} from '../../Prato'
 
 /**
  * Contrato da fachada de persistência do cardápio.
- * Quem precisa de pratos depende desta interface, não do QueryCardapio.
+ * Quem precisa de pratos e componentes cadastrados depende desta interface, não do QueryCardapio.
  */
 export interface ICardapioFacade {
   listarPratos(): PratoModel[]
@@ -11,4 +16,14 @@ export interface ICardapioFacade {
   inserirPrato(dados: PratoPersistir, ator: AtorAuditoria): PratoModel
   substituirPrato(id: number, dados: PratoPersistir, ator: AtorAuditoria): PratoModel | null
   removerPrato(id: number): boolean
+
+  listarComponentesCadastrados(): ComponenteCadastradoModel[]
+  buscarComponenteCadastradoPorId(id: number): ComponenteCadastradoModel | null | undefined
+  nomeComponenteCadastradoEmUso(nomeNormalizado: string): boolean
+  inserirComponenteCadastrado(
+    nome: string,
+    nomeNormalizado: string,
+    valor: number
+  ): ComponenteCadastradoModel
+  removerComponenteCadastrado(id: number): boolean
 }

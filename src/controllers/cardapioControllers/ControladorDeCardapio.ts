@@ -1,9 +1,11 @@
 import { GestaoPratoFacade } from '../../models/modelsCardapio/facades/GestaoPratoFacade'
 import type { IGestaoPratoFacade } from '../../models/modelsCardapio/facades/IGestaoPratoFacade'
 import type {
+  ComponenteCadastradoModel,
+  NovoComponenteCadastradoInput,
   NovoPratoInput,
   PratoModel
-} from './ControladorDeCardapioDTO/ControladorDeCardapioDTO'
+} from '../../models/Prato'
 
 const gestaoPrato: IGestaoPratoFacade = GestaoPratoFacade
 
@@ -26,5 +28,17 @@ export const ControladorDeCardapio = {
 
   removerPrato(id: number): boolean {
     return gestaoPrato.remover(id)
+  },
+
+  listarComponentesCadastrados(): ComponenteCadastradoModel[] {
+    return gestaoPrato.listarComponentesCadastrados()
+  },
+
+  criarComponenteCadastrado(dados: NovoComponenteCadastradoInput): ComponenteCadastradoModel {
+    return gestaoPrato.criarComponenteCadastrado(dados)
+  },
+
+  removerComponenteCadastrado(id: number): boolean {
+    return gestaoPrato.removerComponenteCadastrado(id)
   }
 }

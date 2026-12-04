@@ -1,4 +1,9 @@
-import type { AtorAuditoria, PratoModel, PratoPersistir } from '../../Prato'
+import type {
+  AtorAuditoria,
+  ComponenteCadastradoModel,
+  PratoModel,
+  PratoPersistir
+} from '../../Prato'
 import { QueryCardapio } from '../queryCardapio'
 import type { ICardapioFacade } from './ICardapioFacade'
 
@@ -25,6 +30,30 @@ export class CardapioFacadeImpl implements ICardapioFacade {
 
   removerPrato(id: number): boolean {
     return QueryCardapio.removerPrato(id)
+  }
+
+  listarComponentesCadastrados(): ComponenteCadastradoModel[] {
+    return QueryCardapio.listarComponentesCadastrados()
+  }
+
+  buscarComponenteCadastradoPorId(id: number): ComponenteCadastradoModel | null | undefined {
+    return QueryCardapio.buscarComponenteCadastradoPorId(id)
+  }
+
+  nomeComponenteCadastradoEmUso(nomeNormalizado: string): boolean {
+    return QueryCardapio.nomeComponenteCadastradoEmUso(nomeNormalizado)
+  }
+
+  inserirComponenteCadastrado(
+    nome: string,
+    nomeNormalizado: string,
+    valor: number
+  ): ComponenteCadastradoModel {
+    return QueryCardapio.inserirComponenteCadastrado(nome, nomeNormalizado, valor)
+  }
+
+  removerComponenteCadastrado(id: number): boolean {
+    return QueryCardapio.removerComponenteCadastrado(id)
   }
 }
 
