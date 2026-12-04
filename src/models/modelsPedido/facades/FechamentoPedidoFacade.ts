@@ -1,8 +1,10 @@
 import type { PedidoModel } from '../../Pedido'
+import type { AtorAuditoria } from '../../Prato'
+import { ValidadorDeAtor } from '../../modelsCardapio/validacao/ValidadorDeAtor'
+import { QueryPedido } from '../queryPedido'
 import { EstoqueFacade } from './EstoqueFacade'
 import type { IEstoqueFacade } from './IEstoqueFacade'
 import type { FechamentoPedido, IFechamentoPedidoFacade } from './IFechamentoPedidoFacade'
-import { QueryPedido } from '../queryPedido'
 
 export class FechamentoPedidoFacadeImpl implements IFechamentoPedidoFacade {
   private readonly estoque: IEstoqueFacade
@@ -25,12 +27,12 @@ export class FechamentoPedidoFacadeImpl implements IFechamentoPedidoFacade {
     return { pedido: fechado, itensEmAlerta }
   }
 
-  private normalizarResponsavel(responsavelFechamento: string | number): string {
-    return typeof responsavelFechamento === 'number'
-      ? Number.isInteger(responsavelFechamento) && responsavelFechamento > 0
-        ? String(responsavelFechamento)
-        : ''
-      : (responsavelFechamento ?? '').trim()
+  /** Id numérico vira o usuário cadastrado (id + nome); texto continua valendo só como nome. */
+  private normalizarResponsavel(responsavelFechamento: string | number): string | AtorAuditoria {
+    if (typeof responsavelFechamento === 'number') {
+      return new ValidadorDeAtor().validar(responsavelFechamento)
+    }
+    return (responsavelFechamento ?? '').trim()
   }
 
   private exigirPedidoFechavel(idPedido: number): PedidoModel {
@@ -50,11 +52,12 @@ export class FechamentoPedidoFacadeImpl implements IFechamentoPedidoFacade {
     return pedido
   }
 
-  private persistirFechamento(idPedido: number, usuario: string): PedidoModel {
+  private persistirFechamento(idPedido: number, usuario: string | AtorAuditoria): PedidoModel {
     let fechado: PedidoModel | null
     try {
       fechado = QueryPedido.fechar(idPedido, usuario)
-    } catch {
+    } catch (erro) {
+      console.error('[fechar pedido]', erro)
       throw new Error('Falha ao fechar o pedido. Nenhuma alteração foi aplicada.')
     }
     if (!fechado) {

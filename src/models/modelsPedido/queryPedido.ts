@@ -22,6 +22,7 @@ export interface PedidoRow {
   criado_por_nome: string
   fechado_em: string | null
   fechado_por: string | null
+  fechado_por_id: number | null
 }
 
 export interface ItemPedidoRow {
@@ -68,7 +69,8 @@ function mapearPedido(row: PedidoRow, itens: ItensDoPedido[]): PedidoModel {
     criadoPorId: row.criado_por,
     criadoPorNome: row.criado_por_nome,
     fechadoEm: row.fechado_em ? new Date(paraIsoUtc(row.fechado_em) ?? row.fechado_em) : null,
-    fechadoPor: row.fechado_por
+    fechadoPor: row.fechado_por,
+    fechadoPorId: row.fechado_por_id ?? null
   }
 }
 
@@ -308,9 +310,13 @@ export const QueryPedido = {
     return QueryPedido.buscarPorId(idPedido)
   },
 
-  fechar(idPedido: number, responsavelFechamento: string): PedidoModel | null {
+  fechar(idPedido: number, responsavelFechamento: string | AtorAuditoria): PedidoModel | null {
     if (!Number.isInteger(idPedido) || idPedido <= 0) return null
-    const usuario = responsavelFechamento?.trim()
+    const usuario =
+      typeof responsavelFechamento === 'string'
+        ? responsavelFechamento.trim()
+        : responsavelFechamento?.nome?.trim()
+    const usuarioId = typeof responsavelFechamento === 'string' ? null : responsavelFechamento.id
     if (!usuario) {
       throw new Error('Usuário responsável pelo fechamento é obrigatório.')
     }
@@ -339,10 +345,10 @@ export const QueryPedido = {
       const resultado = db
         .prepare(
           `UPDATE pedido
-           SET status = 'fechado', fechado_em = ?, fechado_por = ?
+           SET status = 'fechado', fechado_em = ?, fechado_por = ?, fechado_por_id = ?
            WHERE id_pedido = ? AND status = 'aberto'`
         )
-        .run(new Date().toISOString(), usuario, idPedido)
+        .run(new Date().toISOString(), usuario, usuarioId, idPedido)
 
       if (resultado.changes !== 1) throw new Error('Não foi possível atualizar o status do pedido.')
 

@@ -263,6 +263,15 @@ function migrarSchemaComplementar(db: Database.Database): void {
       if (!colunasPedido.some(({ name }) => name === 'atendente_nome')) {
         db.exec('ALTER TABLE pedido ADD COLUMN atendente_nome TEXT')
       }
+      if (!colunasPedido.some(({ name }) => name === 'criado_por')) {
+        db.exec(`
+          ALTER TABLE pedido ADD COLUMN criado_por INTEGER REFERENCES user(id_user) ON DELETE SET NULL;
+          ALTER TABLE pedido ADD COLUMN criado_por_nome TEXT NOT NULL DEFAULT 'Não informado';
+        `)
+      }
+      if (!colunasPedido.some(({ name }) => name === 'fechado_por_id')) {
+        db.exec('ALTER TABLE pedido ADD COLUMN fechado_por_id INTEGER REFERENCES user(id_user) ON DELETE SET NULL')
+      }
       if (!colunasPedido.some(({ name }) => name === 'fechado_por')) {
         db.exec('ALTER TABLE pedido ADD COLUMN fechado_por TEXT')
       }
@@ -423,7 +432,10 @@ export function initDatabase(): Database.Database {
       valor REAL NOT NULL DEFAULT 0 CHECK(valor >= 0),
       criado_em TEXT NOT NULL,
       atendente_nome TEXT,
+      criado_por INTEGER REFERENCES user(id_user) ON DELETE SET NULL,
+      criado_por_nome TEXT NOT NULL DEFAULT 'Não informado',
       fechado_por TEXT,
+      fechado_por_id INTEGER REFERENCES user(id_user) ON DELETE SET NULL,
       fechado_em TEXT
     );
 
