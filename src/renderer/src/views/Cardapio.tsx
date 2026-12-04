@@ -403,6 +403,8 @@ export default function Cardapio({
       <CadastroPratoModal
         isOpen={cadastroAberto}
         usuarioId={usuarioId}
+        insumos={insumos}
+        componentesCadastrados={componentesCadastrados}
         onClose={() => setCadastroAberto(false)}
         onSave={cadastrarPrato}
       />

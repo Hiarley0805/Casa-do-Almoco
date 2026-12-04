@@ -135,6 +135,8 @@ export interface PedidoData {
   fechadoEm?: Date | string | null
   fechadoPor?: string | null
   usuarioNome?: string
+  criadoPorId?: number | null
+  criadoPorNome?: string
 }
 
 export interface FechamentoPedidoData {
@@ -157,8 +159,8 @@ export interface CustomApi {
   atualizarUnidade: (id: number, unidade: UnidadeEstoque) => Promise<ItemData>
   removerItem: (id: number) => Promise<boolean>
   buscarItemPorId: (id: number) => Promise<ItemData | null>
-  registrarEntrada: (id: number, quantidade: number, usuarioId: number) => Promise<ItemData>
-  registrarSaida: (id: number, quantidade: number, usuarioId: number) => Promise<ItemData>
+  registrarEntrada: (id: number, quantidade: number) => Promise<ItemData>
+  registrarSaida: (id: number, quantidade: number) => Promise<ItemData>
   listarNotificacoes: () => Promise<NotificacaoItemData[]>
   obterUltimaAtualizacaoEstoque: () => Promise<string | null>
   listarMovimentacoes: () => Promise<MovimentacaoEstoqueData[]>

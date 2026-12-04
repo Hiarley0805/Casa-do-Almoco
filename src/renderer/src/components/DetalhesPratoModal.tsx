@@ -1,19 +1,18 @@
 import { useEffect, useState } from "react";
-
-import type { ItemData } from '../../../preload/index.d';
-import type { UnidadeComponente } from '../../../models/Prato';
-import type { ComponenteCadastrado, ComponentePrato } from '../views/Cardapio';
-import CustoIngredientePrato from './CustoIngredientePrato';
-import SeletorIngredientePrato from './SeletorIngredientePrato';
+import type { UnidadeComponente } from "../../../models/Prato";
+import type { ItemData } from "../../../preload/index.d";
+import type { ComponenteCadastrado, ComponentePrato } from "../views/Cardapio";
 import {
-  normalizarPrecoDigitado,
   opcoesUnidade,
-  parseDecimal,
   selecionarComponenteCadastrado,
   selecionarInsumo,
   validarComponentes,
   type ComponenteFormulario,
-} from '../utils/componentesPrato';
+} from "../utils/componentesPrato";
+import CustoIngredientePrato from "./CustoIngredientePrato";
+import SeletorIngredientePrato from "./SeletorIngredientePrato";
+
+export type { ComponentePrato, UnidadeComponente };
 
 export interface Prato {
   id: string;
@@ -28,12 +27,17 @@ interface Props {
   isOpen: boolean;
   prato: Prato | null;
   usuarioId: string;
-  insumos: ItemData[];
+  insumos?: ItemData[];
   componentesCadastrados?: ComponenteCadastrado[];
   onClose: () => void;
   onSave: (prato: Prato) => Promise<boolean | void>;
   onDelete: (id: string) => Promise<boolean | void>;
 }
+
+const paraFormulario = (item: ComponentePrato): ComponenteFormulario => ({
+  ...item,
+  quantidade: String(item.quantidade),
+});
 
 const moeda = (valor: number) =>
   valor.toLocaleString("pt-BR", {
@@ -41,16 +45,14 @@ const moeda = (valor: number) =>
     currency: "BRL",
   });
 
-const paraFormulario = (item: ComponentePrato): ComponenteFormulario => ({
-  ...item,
-  quantidade: String(item.quantidade).replace(".", ","),
-});
+const decimal = (valor: string) =>
+  Number(valor.trim().replace(",", "."));
 
 export default function DetalhesPratoModal({
   isOpen,
   prato,
   usuarioId,
-  insumos,
+  insumos = [],
   componentesCadastrados = [],
   onClose,
   onSave,
@@ -74,24 +76,71 @@ export default function DetalhesPratoModal({
     setNome(prato.nome);
     setPreco(String(prato.preco).replace(".", ","));
 
-    setComponentes(
-      prato.componentes.map(paraFormulario)
-    );
+    setComponentes(prato.componentes.map(paraFormulario));
 
     setEditando(false);
     setConfirmarExclusao(false);
     setErro("");
   }, [isOpen, prato]);
 
+  useEffect(() => {
+    if (!erro) return;
+
+    const timer = window.setTimeout(() => {
+      setErro("");
+    }, 5000);
+
+    return () => window.clearTimeout(timer);
+  }, [erro]);
+
   if (!isOpen || !prato) return null;
 
-  const atualizarComponente = (index: number, dados: Partial<ComponenteFormulario>) => {
+  const atualizarComponente = (
+    index: number,
+    campo: "quantidade" | "unidade",
+    valor: string
+  ) => {
+    setErro("");
     setComponentes((atuais) =>
-      atuais.map((item, i) => i === index ? { ...item, ...dados } : item)
+      atuais.map((item, i) =>
+        i === index
+          ? {
+              ...item,
+              [campo]: valor,
+            }
+          : item
+      )
     );
   };
 
+  const vincularInsumo = (index: number, insumo: ItemData) => {
+    setErro("");
+    setComponentes((atuais) =>
+      atuais.map((item, i) =>
+        i === index ? selecionarInsumo(item, insumo) : item
+      )
+    );
+  };
+
+  const vincularCadastrado = (
+    index: number,
+    cadastrado: ComponenteCadastrado
+  ) => {
+    setErro("");
+    setComponentes((atuais) =>
+      atuais.map((item, i) =>
+        i === index ? selecionarComponenteCadastrado(item, cadastrado) : item
+      )
+    );
+  };
+
+  const insumoDe = (item: ComponenteFormulario): ItemData | undefined =>
+    item.itemId === undefined
+      ? undefined
+      : insumos.find((insumo) => insumo.id === item.itemId);
+
   const adicionarComponente = () => {
+    setErro("");
     setComponentes((atuais) => [
       ...atuais,
       {
@@ -103,6 +152,7 @@ export default function DetalhesPratoModal({
   };
 
   const removerComponente = (index: number) => {
+    setErro("");
     setComponentes((atuais) =>
       atuais.filter((_, i) => i !== index)
     );
@@ -112,9 +162,7 @@ export default function DetalhesPratoModal({
     setNome(prato.nome);
     setPreco(String(prato.preco).replace(".", ","));
 
-    setComponentes(
-      prato.componentes.map(paraFormulario)
-    );
+    setComponentes(prato.componentes.map(paraFormulario));
 
     setEditando(false);
     setErro("");
@@ -124,7 +172,7 @@ export default function DetalhesPratoModal({
     setErro("");
 
     const nomeFinal = nome.trim().replace(/\s+/g, " ");
-    const precoFinal = parseDecimal(preco);
+    const precoFinal = decimal(preco);
 
     if (!nomeFinal) {
       setErro("Informe o nome do prato.");
@@ -150,11 +198,19 @@ export default function DetalhesPratoModal({
       return;
     }
 
+    if (componentes.length === 0) {
+      setErro("Adicione pelo menos um componente.");
+      return;
+    }
+
     let componentesValidos: ComponentePrato[];
+
     try {
       componentesValidos = validarComponentes(componentes);
-    } catch (error) {
-      setErro(error instanceof Error ? error.message : "Componentes inválidos.");
+    } catch (e) {
+      setErro(
+        e instanceof Error ? e.message : "Componentes inválidos."
+      );
       return;
     }
 
@@ -172,9 +228,11 @@ export default function DetalhesPratoModal({
       if (resultado !== false) {
         setEditando(false);
       }
-    } catch {
+    } catch (error) {
       setErro(
-        "Não foi possível salvar as alterações. Tente novamente."
+        error instanceof Error && error.message
+          ? error.message
+          : "Não foi possível salvar as alterações. Tente novamente."
       );
     } finally {
       setSalvando(false);
@@ -192,9 +250,11 @@ export default function DetalhesPratoModal({
         setConfirmarExclusao(false);
         onClose();
       }
-    } catch {
+    } catch (error) {
       setErro(
-        "Não foi possível excluir o prato. Tente novamente."
+        error instanceof Error && error.message
+          ? error.message
+          : "Não foi possível excluir o prato. Tente novamente."
       );
     } finally {
       setExcluindo(false);
@@ -300,7 +360,7 @@ export default function DetalhesPratoModal({
                     }
                     disabled={!editando || salvando}
                     maxLength={100}
-                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50 disabled:text-gray-400"
+                    className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50 disabled:text-gray-400"
                   />
                 </label>
 
@@ -312,12 +372,12 @@ export default function DetalhesPratoModal({
                   <input
                     value={preco}
                     onChange={(e) =>
-                      setPreco(normalizarPrecoDigitado(e.target.value))
+                      setPreco(e.target.value)
                     }
                     disabled={!editando || salvando}
                     inputMode="decimal"
                     placeholder="0,00"
-                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50 disabled:text-gray-400"
+                    className="w-full px-3 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50 disabled:text-gray-400"
                   />
 
                   {!editando && (
@@ -357,11 +417,9 @@ export default function DetalhesPratoModal({
                         key={item.id ?? index}
                         className="rounded-lg border border-gray-200 bg-gray-50/50 p-3"
                       >
-                        <div className={`grid grid-cols-2 gap-3 ${
-                          editando ? 'sm:grid-cols-[repeat(3,minmax(0,1fr))_auto]' : 'sm:grid-cols-3'
-                        }`}>
-                          {/* Nome do componente */}
-                          <label className="col-span-full block min-w-0">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(140px,1.5fr)_minmax(85px,.7fr)_90px_minmax(100px,.8fr)_auto]">
+                          {/* Componente (do estoque ou cadastrado) */}
+                          <label className="block min-w-0">
                             <span className="block text-[10px] font-semibold text-gray-400">
                               Componente
                             </span>
@@ -372,62 +430,77 @@ export default function DetalhesPratoModal({
                               componentesCadastrados={componentesCadastrados}
                               desabilitado={!editando || salvando}
                               onSelecionar={(insumo) =>
-                                atualizarComponente(index, selecionarInsumo(item, insumo))
+                                vincularInsumo(index, insumo)
                               }
                               onSelecionarComponenteCadastrado={(cadastrado) =>
-                                atualizarComponente(index, selecionarComponenteCadastrado(item, cadastrado))
+                                vincularCadastrado(index, cadastrado)
                               }
                             />
                           </label>
 
                           {/* Quantidade */}
-                          <label className="block min-w-0">
+                          <label className="block">
                             <span className="block text-[10px] font-semibold text-gray-400">
                               Quantidade
                             </span>
 
                             <input
-                              type="text"
                               inputMode="decimal"
                               value={item.quantidade}
                               onChange={(e) =>
-                                atualizarComponente(index, { quantidade: e.target.value })
+                                atualizarComponente(
+                                  index,
+                                  "quantidade",
+                                  e.target.value
+                                )
                               }
                               disabled={!editando || salvando}
-                              className="mt-1.5 block h-9 w-full rounded-lg border border-gray-200 bg-gray-50 px-2.5 text-xs text-gray-700 placeholder-gray-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#5b9e31] disabled:bg-gray-50"
+                              className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-300 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50"
                             />
                           </label>
 
-                          {/* Unidade */}
-                          <label className="block min-w-0">
+                          {/* Unidade (somente as compatíveis com o estoque) */}
+                          <label className="block">
                             <span className="block text-[10px] font-semibold text-gray-400">
-                              Unidade
+                              Unidade *
                             </span>
 
                             <select
+                              required
                               value={item.unidade}
                               onChange={(e) =>
-                                atualizarComponente(index, { unidade: e.target.value as UnidadeComponente })
+                                atualizarComponente(
+                                  index,
+                                  "unidade",
+                                  e.target.value
+                                )
                               }
                               disabled={!editando || salvando}
-                              className="mt-1.5 block h-9 w-full rounded-lg border border-gray-200 bg-gray-50/50 px-2.5 text-xs text-gray-700 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#5b9e31] disabled:bg-gray-50"
+                              className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50"
                             >
-                              {!opcoesUnidade(insumos.find((insumo) => insumo.id === item.itemId)).includes(item.unidade) && (
-                                <option value={item.unidade} disabled>{item.unidade} (incompatível)</option>
-                              )}
-                              {opcoesUnidade(insumos.find((insumo) => insumo.id === item.itemId)).map((unidade) => (
-                                <option
-                                  key={unidade}
-                                  value={unidade}
-                                >
-                                  {unidade}
-                                </option>
-                              ))}
+                              {(() => {
+                                const opcoes = opcoesUnidade(insumoDe(item));
+                                return (
+                                  <>
+                                    {!opcoes.includes(item.unidade) && (
+                                      <option value={item.unidade}>
+                                        {item.unidade}
+                                      </option>
+                                    )}
+                                    {opcoes.map((unidade) => (
+                                      <option key={unidade} value={unidade}>
+                                        {unidade}
+                                      </option>
+                                    ))}
+                                  </>
+                                );
+                              })()}
                             </select>
                           </label>
 
+                          {/* Custo (estoque ou componente cadastrado) */}
                           <CustoIngredientePrato
-                            insumo={insumos.find((insumo) => insumo.id === item.itemId)}
+                            insumo={insumoDe(item)}
                             precoRegistrado={item.preco}
                           />
 
@@ -442,7 +515,7 @@ export default function DetalhesPratoModal({
                               aria-label={`Remover ${
                                 item.nome || "componente"
                               }`}
-                              className="inline-flex h-9 cursor-pointer items-center justify-center self-end justify-self-end rounded-md px-3 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
+                              className="cursor-pointer self-end rounded-md px-2 py-2 text-xs font-semibold text-red-500 hover:bg-red-50"
                             >
                               Remover
                             </button>

@@ -49,6 +49,9 @@ export interface PedidoModel {
   criadoEm: Date
   fechadoEm: Date | null
   fechadoPor: string | null
+  fechadoPorId?: number | null
+  criadoPorId?: number | null
+  criadoPorNome?: string
   usuarioNome?: string
 }
 
