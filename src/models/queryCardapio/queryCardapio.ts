@@ -1,5 +1,6 @@
 import { getDatabase } from '../../main/database'
 import { ErroEstoque } from '../Item'
+import { arredondarMoedaPedido } from '../Pedido'
 import { converterQuantidade, type UnidadeEstoque } from '../Unidade'
 import {
   normalizarNomeCardapio,
@@ -71,22 +72,35 @@ function inserirComponentes(
   pratoId: number,
   componentes: PratoPersistir['componentes'],
   precosLegados?: ReadonlyMap<string, number>
-): void {
+): number {
   const inserir = getDatabase().prepare(
     `INSERT INTO cardapio_componentes
        (prato_id, item_id, nome, nome_normalizado, quantidade, unidade, preco)
      VALUES (?, ?, ?, ?, ?, ?, ?)`
   )
+  let custoTotal = 0
   for (const componente of componentes) {
     const { itemId, nome, nomeNormalizado, quantidade, unidade, preco } = componente
     let custo = preco ?? precosLegados?.get(nomeNormalizado) ?? 0
+    let quantidadeCusto = quantidade
     if (itemId !== undefined) {
       const insumo = QueryItem.buscarPorId(itemId)
       if (!insumo) throw new Error(`O ingrediente "${nome}" não foi encontrado no estoque.`)
-      quantidadeEmEstoque(componente, insumo.unidade)
+      quantidadeCusto = quantidadeEmEstoque(componente, insumo.unidade)
       custo = insumo.preco
     }
+    // Sem estoque, o preço registrado se refere à própria unidade do componente.
+    custoTotal += quantidadeCusto * custo
     inserir.run(pratoId, itemId ?? null, nome, nomeNormalizado, quantidade, unidade, custo)
+  }
+  return arredondarMoedaPedido(custoTotal)
+}
+
+function validarPrecoDeVenda(preco: number, custoTotal: number): void {
+  if (!Number.isFinite(custoTotal)) throw new Error('O custo total da composição é inválido.')
+  if (Math.round(preco * 100) < Math.round(custoTotal * 100)) {
+    const minimo = custoTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+    throw new Error(`O preço de venda deve ser maior ou igual ao custo total da composição (${minimo}).`)
   }
 }
 
@@ -224,7 +238,7 @@ export const QueryCardapio = {
         .run(dados.nome, dados.nomeNormalizado, dados.preco, ator.id, ator.nome)
       const pratoId = Number(resultado.lastInsertRowid)
 
-      inserirComponentes(pratoId, dados.componentes)
+      validarPrecoDeVenda(dados.preco, inserirComponentes(pratoId, dados.componentes))
       return pratoId
     })
 
@@ -252,7 +266,7 @@ export const QueryCardapio = {
       ).all(id) as Pick<ComponenteRow, 'nome' | 'preco'>[]
       const precosLegados = new Map(legados.map(({ nome, preco }) => [normalizarNomeCardapio(nome), preco]))
       db.prepare('DELETE FROM cardapio_componentes WHERE prato_id = ?').run(id)
-      inserirComponentes(id, dados.componentes, precosLegados)
+      validarPrecoDeVenda(dados.preco, inserirComponentes(id, dados.componentes, precosLegados))
       return true
     })
 

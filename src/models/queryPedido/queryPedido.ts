@@ -33,6 +33,7 @@ import {
 import { QueryCardapio, quantidadeEmEstoque } from '../queryCardapio/queryCardapio'
 import { QueryFinanceiro } from '../queryFinanceiro/queryFinanceiro'
 import { QueryHistoricoEstoque } from '../queryItems/queryHistoricoEstoque'
+import { QueryUsuario } from '../queryUser/queryUsuario'
 import { QueryItem } from '../queryItems/queryItem'
 
 export interface PedidoRow {
@@ -173,6 +174,10 @@ function subtotalEmCentavos(quantidade: number, precoUnitario: number): number {
 function mapearPedido(row: PedidoRow, itens: ItensDoPedido[]): PedidoModel {
   // Usa o valor salvo na tabela pedido (mantido sincronizado enquanto aberto e congelado após fechado)
   const valorPersistido = arredondarMoedaPedido(Number(row.valor ?? 0))
+  const idFechamento = Number(row.fechado_por)
+  const fechadoPor = row.fechado_por && /^[1-9]\d*$/.test(row.fechado_por) && Number.isSafeInteger(idFechamento)
+    ? QueryUsuario.buscarPorId(idFechamento)?.nome ?? row.fechado_por
+    : row.fechado_por
   return {
     id: row.id_pedido,
     mesa: row.mesa,
@@ -181,7 +186,7 @@ function mapearPedido(row: PedidoRow, itens: ItensDoPedido[]): PedidoModel {
     valor: valorPersistido,
     criadoEm: new Date(paraIsoUtc(row.criado_em) ?? row.criado_em),
     fechadoEm: row.fechado_em ? new Date(paraIsoUtc(row.fechado_em) ?? row.fechado_em) : null,
-    fechadoPor: row.fechado_por,
+    fechadoPor,
     usuarioNome: row.atendente_nome ?? undefined
   }
 }
