@@ -1,10 +1,12 @@
 import { ItemModel, NovoItemDTO, Item } from '../../models/Item'
+import { getDatabase } from '../../main/database'
 import { QueryFinanceiro } from '../../models/queryFinanceiro/queryFinanceiro'
 import {
   QueryHistoricoEstoque,
   type MovimentacaoEstoqueModel
 } from '../../models/queryItems/queryHistoricoEstoque'
 import { QueryItem } from '../../models/queryItems/queryItem'
+import { QueryUsuario } from '../../models/queryUser/queryUsuario'
 import { arredondarQtd, unidadeEstoqueValida, unidadeLegada, validarPrecisaoQtd, type UnidadeEstoque } from '../../models/Unidade'
 import { NotificacaoItemDTO } from './itemControllersDto/ItemDTO'
 
@@ -17,6 +19,17 @@ type OuvinteNotificacao = (
 
 const notificacoesAtivas = new Map<number, NotificacaoItemDTO>()
 const ouvintesNotificacao = new Set<OuvinteNotificacao>()
+
+function identificarResponsavel(responsavel: string | number): { responsavel: string; userId?: number } {
+  // Mantém os rótulos dos chamadores internos anteriores; o IPC exige o ID da sessão.
+  if (typeof responsavel === 'string') return { responsavel }
+  if (!Number.isSafeInteger(responsavel) || responsavel <= 0) {
+    throw new Error('Identificador de usuário inválido.')
+  }
+  const usuario = QueryUsuario.buscarPorId(responsavel)
+  if (!usuario) throw new Error('Usuário não encontrado.')
+  return { responsavel: usuario.nome, userId: usuario.id }
+}
 
 function montarNotificacao(item: ItemModel): NotificacaoItemDTO {
   const qtdAtual = item.qtdAtual ?? item.qtd ?? 0
@@ -253,50 +266,58 @@ export const ControladorDeItem = {
     return itemAtualizado
   },
 
-  registrarEntrada(id: number, quantidade: number, responsavel = 'Estoque'): ItemModel {
+  registrarEntrada(id: number, quantidade: number, responsavel: string | number = 'Estoque'): ItemModel {
     const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
     if (!Number.isFinite(qtd) || qtd <= 0) {
       throw new Error('A quantidade deve ser maior que zero.')
     }
 
-    const item = QueryItem.movimentarQuantidade(id, quantidade)
-    if (!item) throw new Error('Item não encontrado.')
-    QueryHistoricoEstoque.registrar({
-      itemId: item.id,
-      itemNome: item.nome,
-      tipo: 'ENTRADA',
-      quantidade: qtd,
-      unidade: item.unidade,
-      responsavel
-    })
-    if (item.preco > 0) {
-      QueryFinanceiro.registrarDespesa(
-        qtd * item.preco,
-        item.categoria,
-        `Entrada de estoque: ${item.nome} (${qtd} ${item.unidade})`,
-        item.id
-      )
-    }
+    const item = getDatabase().transaction(() => {
+      const autor = identificarResponsavel(responsavel)
+      const atualizado = QueryItem.movimentarQuantidade(id, quantidade)
+      if (!atualizado) throw new Error('Item não encontrado.')
+      QueryHistoricoEstoque.registrar({
+        itemId: atualizado.id,
+        itemNome: atualizado.nome,
+        tipo: 'ENTRADA',
+        quantidade: qtd,
+        unidade: atualizado.unidade,
+        ...autor
+      })
+      if (atualizado.preco > 0) {
+        QueryFinanceiro.registrarDespesa(
+          qtd * atualizado.preco,
+          atualizado.categoria,
+          `Entrada de estoque: ${atualizado.nome} (${qtd} ${atualizado.unidade})`,
+          atualizado.id
+        )
+      }
+      return atualizado
+    }).immediate()
     this.notificacao(item)
     return item
   },
 
-  registrarSaida(id: number, quantidade: number, responsavel = 'Estoque'): ItemModel {
+  registrarSaida(id: number, quantidade: number, responsavel: string | number = 'Estoque'): ItemModel {
     const qtd = typeof quantidade === 'number' ? arredondarQtd(quantidade) : NaN
     if (!Number.isFinite(qtd) || qtd <= 0) {
       throw new Error('A quantidade deve ser maior que zero.')
     }
 
-    const item = QueryItem.movimentarQuantidade(id, -quantidade)
-    if (!item) throw new Error('Item não encontrado.')
-    QueryHistoricoEstoque.registrar({
-      itemId: item.id,
-      itemNome: item.nome,
-      tipo: 'SAIDA',
-      quantidade: qtd,
-      unidade: item.unidade,
-      responsavel
-    })
+    const item = getDatabase().transaction(() => {
+      const autor = identificarResponsavel(responsavel)
+      const atualizado = QueryItem.movimentarQuantidade(id, -quantidade)
+      if (!atualizado) throw new Error('Item não encontrado.')
+      QueryHistoricoEstoque.registrar({
+        itemId: atualizado.id,
+        itemNome: atualizado.nome,
+        tipo: 'SAIDA',
+        quantidade: qtd,
+        unidade: atualizado.unidade,
+        ...autor
+      })
+      return atualizado
+    }).immediate()
     this.notificacao(item)
     return item
   },
