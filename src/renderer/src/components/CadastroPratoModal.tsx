@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { converterQuantidade } from '../../../models/Unidade';
 import type { ItemData } from '../../../preload/index.d';
 import type { ComponenteCadastrado, ComponentePrato } from '../views/Cardapio';
 import {
@@ -45,24 +46,17 @@ const arredondar2 = (valor: number): number =>
 const formatarDecimalPtBr = (valor: number): string =>
   arredondar2(valor).toFixed(2).replace('.', ',');
 
-const converterPreco = (preco: number, de: string, para: string): number => {
-  if ((de === 'kg' && para === 'g') || (de === 'L' && para === 'ml')) {
-    return preco / 1000;
-  }
-  return preco;
-};
-
 const custoUnitario = (item: ComponenteFormulario, insumos: ItemData[]): number => {
   if (item.itemId !== undefined) {
     const insumo = insumos.find((opcao) => opcao.id === item.itemId);
-    return insumo ? converterPreco(insumo.preco, insumo.unidade, item.unidade) : 0;
+    return insumo ? (converterQuantidade(1, item.unidade, insumo.unidade) ?? NaN) * insumo.preco : 0;
   }
   return Number.isFinite(item.preco) ? (item.preco as number) : 0;
 };
 
 const subtotalComponente = (item: ComponenteFormulario, insumos: ItemData[]): number => {
   const quantidade = parseDecimal(item.quantidade);
-  return arredondar2((Number.isFinite(quantidade) ? quantidade : 0) * custoUnitario(item, insumos));
+  return (Number.isFinite(quantidade) ? quantidade : 0) * custoUnitario(item, insumos);
 };
 
 const somarComponentes = (lista: ComponenteFormulario[], insumos: ItemData[]): number =>

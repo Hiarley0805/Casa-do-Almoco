@@ -446,9 +446,19 @@ export function initDatabase(): Database.Database {
     ${criarTabelaFinanceiro}
 
     CREATE UNIQUE INDEX IF NOT EXISTS um_pedido_aberto_por_mesa ON pedido(mesa) WHERE status = 'aberto';
-    CREATE TRIGGER IF NOT EXISTS bloquear_alteracao_pedido_fechado
+    DROP TRIGGER IF EXISTS bloquear_alteracao_pedido_fechado;
+    CREATE TRIGGER bloquear_alteracao_pedido_fechado
     BEFORE UPDATE ON pedido
     WHEN OLD.status = 'fechado'
+      AND (
+        NEW.id_pedido IS NOT OLD.id_pedido OR NEW.mesa IS NOT OLD.mesa
+        OR NEW.status IS NOT OLD.status OR NEW.valor IS NOT OLD.valor
+        OR NEW.criado_em IS NOT OLD.criado_em OR NEW.fechado_em IS NOT OLD.fechado_em
+        OR NEW.atendente_nome IS NOT OLD.atendente_nome
+        OR NEW.criado_por_nome IS NOT OLD.criado_por_nome OR NEW.fechado_por IS NOT OLD.fechado_por
+        OR (NEW.criado_por IS NOT OLD.criado_por AND NEW.criado_por IS NOT NULL)
+        OR (NEW.fechado_por_id IS NOT OLD.fechado_por_id AND NEW.fechado_por_id IS NOT NULL)
+      )
     BEGIN
       SELECT RAISE(ABORT, 'Pedido fechado não pode ter valor ou dados alterados.');
     END;

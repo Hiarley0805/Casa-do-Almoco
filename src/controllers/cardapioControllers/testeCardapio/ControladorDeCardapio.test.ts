@@ -29,15 +29,29 @@ vi.mock('../../../main/database', async () => {
       atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE itens (
+      id INTEGER PRIMARY KEY, nome TEXT, categoria TEXT, unidade TEXT, preco REAL,
+      qtd_atual REAL, qtd_minima REAL, criado_em TEXT, atualizado_em TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS cardapio_componentes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       prato_id INTEGER NOT NULL REFERENCES cardapio_pratos(id) ON DELETE CASCADE,
+      item_id INTEGER REFERENCES itens(id),
       nome TEXT NOT NULL CHECK(length(trim(nome)) > 0),
       nome_normalizado TEXT NOT NULL,
       quantidade REAL NOT NULL CHECK(quantidade > 0),
       unidade TEXT NOT NULL,
       preco REAL NOT NULL DEFAULT 0 CHECK(preco >= 0),
       CONSTRAINT uq_prato_componente UNIQUE(prato_id, nome_normalizado)
+    );
+
+    CREATE TABLE IF NOT EXISTS cardapio_componentes_cadastro (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome TEXT NOT NULL CHECK(length(trim(nome)) BETWEEN 1 AND 100),
+      nome_normalizado TEXT NOT NULL UNIQUE,
+      valor REAL NOT NULL CHECK(valor >= 0),
+      criado_em DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
     CREATE TRIGGER IF NOT EXISTS trg_atualiza_prato_data
@@ -63,7 +77,9 @@ let beto: number
 
 
 beforeEach(() => {
-  db.exec('DELETE FROM cardapio_componentes; DELETE FROM cardapio_pratos; DELETE FROM user')
+  db.exec(
+    'DELETE FROM cardapio_componentes_cadastro; DELETE FROM cardapio_componentes; DELETE FROM cardapio_pratos; DELETE FROM itens; DELETE FROM user'
+  )
   const inserirUsuario = db.prepare(
     "INSERT INTO user (nome, email, senha, perfil) VALUES (?, ?, ?, ?)"
   )
@@ -261,7 +277,7 @@ describe('ControladorDeCardapio', () => {
   it('rejeita nome duplicado ignorando caixa, acento e espaços', () => {
     ControladorDeCardapio.criarPrato({ ...base, nome: 'Feijão' }, ana)
     expect(() => ControladorDeCardapio.criarPrato({ ...base, nome: '  FEIJAO ' }, ana)).toThrow(
-      'Já existe um prato com este nome.'
+      new Error('Já existe um prato com este nome. Edite o prato existente.')
     )
   })
 
@@ -288,7 +304,7 @@ describe('ControladorDeCardapio', () => {
     ).toThrow('inválida')
     expect(() =>
       ControladorDeCardapio.criarPrato({ ...base, componentes: [c, { ...c, nome: ' feijao ' }] }, ana)
-    ).toThrow('duplicado')
+    ).toThrow(new Error('O componente "feijao" já foi adicionado ao prato. Ajuste a quantidade do componente existente.'))
   })
 
   it('rejeita ator inexistente', () => {
@@ -307,7 +323,7 @@ describe('ControladorDeCardapio', () => {
     ControladorDeCardapio.criarPrato({ ...base, nome: 'A' }, ana)
     const b = ControladorDeCardapio.criarPrato({ ...base, nome: 'B' }, ana)
     expect(() => ControladorDeCardapio.atualizarPrato(b.id, { ...base, nome: 'a' }, ana)).toThrow(
-      'Já existe um prato com este nome.'
+      new Error('Já existe um prato com este nome. Edite o prato existente.')
     )
     expect(() => ControladorDeCardapio.atualizarPrato(b.id, { ...base, nome: 'B' }, ana)).not.toThrow()
   })
@@ -358,5 +374,43 @@ describe('ControladorDeCardapio', () => {
     expect(() => ControladorDeCardapio.criarPrato(base, '1' as unknown as number)).toThrow(
       'Usuário não identificado.'
     )
+  })
+
+  describe('Cadastro de componentes do prato (nome e valor)', () => {
+    it('cadastra, lista em ordem alfabética e remove componente', () => {
+      const molho = ControladorDeCardapio.criarComponenteCadastrado({ nome: 'Molho Especial', valor: 4.5 })
+      const bacon = ControladorDeCardapio.criarComponenteCadastrado({ nome: '  Bacon Extra ', valor: 6 })
+
+      expect(molho).toMatchObject({ nome: 'Molho Especial', valor: 4.5 })
+      expect(bacon).toMatchObject({ nome: 'Bacon Extra', valor: 6 })
+
+      const lista = ControladorDeCardapio.listarComponentesCadastrados()
+      expect(lista.map((c) => c.nome)).toEqual(['Bacon Extra', 'Molho Especial'])
+
+      expect(ControladorDeCardapio.removerComponenteCadastrado(molho.id)).toBe(true)
+      expect(ControladorDeCardapio.listarComponentesCadastrados().map((c) => c.nome)).toEqual(['Bacon Extra'])
+    })
+
+    it('impede cadastro duplicado ignorando maiúsculas e acentos', () => {
+      ControladorDeCardapio.criarComponenteCadastrado({ nome: 'Porção de Farofa', valor: 5 })
+      expect(() =>
+        ControladorDeCardapio.criarComponenteCadastrado({ nome: 'porcao de farofa', valor: 7 })
+      ).toThrow('Já existe um componente cadastrado com este nome.')
+    })
+
+    it('rejeita nome vazio, valor negativo, mais de 2 casas decimais e remoção inexistente', () => {
+      expect(() =>
+        ControladorDeCardapio.criarComponenteCadastrado({ nome: '   ', valor: 5 })
+      ).toThrow('nome do componente é obrigatório')
+      expect(() =>
+        ControladorDeCardapio.criarComponenteCadastrado({ nome: 'Queijo', valor: -1 })
+      ).toThrow('não pode ser negativo')
+      expect(() =>
+        ControladorDeCardapio.criarComponenteCadastrado({ nome: 'Queijo', valor: 1.234 })
+      ).toThrow('máximo 2 casas decimais')
+      expect(() => ControladorDeCardapio.removerComponenteCadastrado(999)).toThrow(
+        'Componente não encontrado.'
+      )
+    })
   })
 })

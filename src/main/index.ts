@@ -184,7 +184,7 @@ app.whenReady().then(async () => {
     const { mesa, itens, atendenteId } = registroIpc(entrada)
     return ControladorDePedido.criarPedido(
       idIpc(mesa, 'Número da mesa'), itensPedidoIpc(itens),
-      atendenteId === undefined ? undefined : idIpc(atendenteId, 'Atendente')
+      idIpc(atendenteId, 'Identificador de usuário')
     )
   })
   ipcMain.handle('pedidos:atualizar', (_, entrada: unknown) => {

@@ -9,6 +9,6 @@ import type { ConsumoPorItem } from '../estoque/consultaEstoquePedido'
  */
 export interface IEstoqueFacade {
   validarDisponibilidade(pedido: PedidoModel): ConsumoPorItem
-  baixar(itensDoPedido: ItensDoPedido[]): void
+  baixar(itensDoPedido: ItensDoPedido[], responsavel: string, userId?: number): void
   listarEmAlerta(consumoPorItem: ConsumoPorItem): ItemModel[]
 }

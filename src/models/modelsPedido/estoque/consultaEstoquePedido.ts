@@ -1,59 +1,110 @@
-import { ItemModel } from '../../Item'
-import type { PedidoModel } from '../../Pedido'
+import { ErroEstoque, type ItemModel } from '../../Item'
+import { quantidadeParaBaixa, type ItensDoPedido, type PedidoModel } from '../../Pedido'
+import { converterQuantidade, type UnidadeEstoque } from '../../Unidade'
 import { QueryCardapio } from '../../modelsCardapio/queryCardapio'
 import { QueryItem } from '../../queryItems/queryItem'
-import { arredondarQtd } from './arredondarQtd'
+import {
+  ItemAvulsoBase, ItemEstoqueBase, PratoBase, aplicarDecorators,
+  consolidarConsumoItemVendavel, type AdicionalResolvido, type ConsumoInsumo,
+  type IItemVendavel
+} from '../../decorators'
 
-export type ConsumoPorItem = Map<number, { nome: string; necessario: number }>
+export type ConsumoPorItem = Map<number, { nome: string; necessario: number; unidade: UnidadeEstoque }>
 
-export function validarEstoqueDoPedido(pedido: PedidoModel): ConsumoPorItem {
-  // Valida disponibilidade com base na composição de cada prato no estoque
-  const consumoPorItem = new Map<number, { nome: string; necessario: number }>()
-  for (const item of pedido.itens) {
-    if (item.pratoId == null) continue
+function reconstruirItemVendavelParaBaixa(item: ItensDoPedido): IItemVendavel {
+  let base: IItemVendavel
+
+  if (item.pratoId === null) {
+    if (item.itemId !== undefined) {
+      const insumo = QueryItem.buscarPorId(item.itemId)
+      if (!insumo) throw new ErroEstoque('Item avulso não encontrado no estoque.')
+      quantidadeParaBaixa(item.quantidade, insumo)
+      base = new ItemEstoqueBase(insumo, item.precoBase ?? item.precoUnitario)
+    } else {
+      base = new ItemAvulsoBase(item.nomeBase ?? item.nome, item.precoBase ?? item.precoUnitario)
+    }
+  } else {
     const prato = QueryCardapio.buscarPratoPorId(item.pratoId)
     if (!prato) {
-      throw new Error(`Prato "${item.nome}" não encontrado no cardápio.`)
+      throw new ErroEstoque(`Prato "${item.nome}" não encontrado no cardápio.`)
     }
     const componentes = QueryCardapio.componentesParaBaixa(prato)
-    if (componentes.length === 0) {
-      throw new Error(`Prato "${prato.nome}" não possui composição de estoque definida.`)
-    }
+    const consumos: ConsumoInsumo[] = componentes.map((componente) => {
+      const insumo = QueryItem.buscarPorId(componente.id)
+      if (!insumo) throw new ErroEstoque(`Insumo #${componente.id} não encontrado no estoque.`)
+      return {
+        itemId: insumo.id,
+        nome: insumo.nome,
+        quantidade: componente.quantidade,
+        unidade: insumo.unidade
+      }
+    })
+    base = new PratoBase(prato, consumos, item.precoBase ?? item.precoUnitario)
+  }
 
-    for (const comp of componentes) {
-      const qtdNecessaria = arredondarQtd(comp.quantidade * item.quantidade)
-      const atual = consumoPorItem.get(comp.id)
-      consumoPorItem.set(comp.id, {
-        nome: comp.nome,
-        necessario: arredondarQtd((atual?.necessario ?? 0) + qtdNecessaria)
-      })
+  const adicionaisResolvidos: AdicionalResolvido[] = (item.adicionais ?? []).map((adicional): AdicionalResolvido => {
+    if (adicional.tipo === 'estoque') {
+      if (adicional.itemId === undefined) {
+        throw new ErroEstoque(`Adicional "${adicional.descricao}" sem vínculo de estoque.`)
+      }
+      const insumo = QueryItem.buscarPorId(adicional.itemId)
+      if (!insumo) {
+        throw new ErroEstoque(`Insumo adicional "${adicional.descricao}" não encontrado no estoque.`)
+      }
+      const unidade = adicional.unidade ?? insumo.unidade
+      const consumoUnitario = converterQuantidade(adicional.quantidade, unidade, insumo.unidade)
+      if (consumoUnitario === null) {
+        throw new ErroEstoque(
+          `A unidade "${unidade}" de "${adicional.descricao}" é incompatível com a unidade do estoque ("${insumo.unidade}").`
+        )
+      }
+      quantidadeParaBaixa(consumoUnitario * item.quantidade, insumo)
+      return {
+        tipo: 'estoque',
+        insumo: {
+          itemId: insumo.id,
+          nome: insumo.nome,
+          quantidade: consumoUnitario,
+          unidade: insumo.unidade
+        },
+        precoAdicional: adicional.valor,
+        descricao: adicional.descricao
+      }
+    }
+    if (adicional.tipo === 'livre') {
+      return { tipo: 'livre', descricao: adicional.descricao, precoAdicional: adicional.valor }
+    }
+    return { tipo: 'desconto', percentual: adicional.valor, descricao: adicional.descricao || undefined }
+  })
+
+  return aplicarDecorators(base, adicionaisResolvidos)
+}
+
+export function validarEstoqueDoPedido(pedido: Pick<PedidoModel, 'itens'>): ConsumoPorItem {
+  const consumoPorItem: ConsumoPorItem = new Map()
+  for (const item of pedido.itens) {
+    const vendavel = reconstruirItemVendavelParaBaixa(item)
+    for (const [id, consumo] of consolidarConsumoItemVendavel(vendavel, item.quantidade)) {
+      const anterior = consumoPorItem.get(id)?.necessario ?? 0
+      consumoPorItem.set(id, { nome: consumo.nome, unidade: consumo.unidade, necessario: anterior + consumo.quantidade })
     }
   }
 
-  const semEstoque: string[] = []
-  for (const [itemId, info] of consumoPorItem.entries()) {
-    const insumo = QueryItem.buscarPorId(itemId)
-    const disponivel = insumo ? insumo.qtdAtual : 0
-    const nomeExibicao = insumo?.nome ?? info.nome
-    if (disponivel < info.necessario) {
-      semEstoque.push(
-        `${nomeExibicao} (necessário: ${info.necessario}, disponível: ${disponivel})`
-      )
+  const insuficientes: string[] = []
+  for (const [id, info] of consumoPorItem) {
+    const insumo = QueryItem.buscarPorId(id)
+    if (!insumo) throw new ErroEstoque(`Insumo #${id} não encontrado no estoque.`)
+    info.necessario = quantidadeParaBaixa(info.necessario, insumo)
+    if (insumo.qtdAtual < info.necessario) {
+      insuficientes.push(`${insumo.nome} (necessário: ${info.necessario}, disponível: ${insumo.qtdAtual} ${insumo.unidade})`)
     }
   }
-  if (semEstoque.length > 0) {
-    throw new Error(`Estoque insuficiente para: ${semEstoque.join('; ')}.`)
-  }
-
+  if (insuficientes.length) throw new ErroEstoque(`Estoque insuficiente para: ${insuficientes.join('; ')}.`)
   return consumoPorItem
 }
 
 export function listarInsumosEmAlerta(consumoPorItem: ConsumoPorItem): ItemModel[] {
-  // Verifica alertas de quantidade mínima nos insumos consumidos pelo fechamento
-  const idsInsumosBaixados = Array.from(consumoPorItem.keys())
-  const itensEmAlerta = idsInsumosBaixados
+  return [...consumoPorItem.keys()]
     .map((id) => QueryItem.buscarPorId(id))
-    .filter((insumo): insumo is ItemModel => insumo !== null && insumo.qtdAtual <= insumo.qtdMinima)
-
-  return itensEmAlerta
+    .filter((item): item is ItemModel => item !== null && item.qtdAtual <= item.qtdMinima)
 }
