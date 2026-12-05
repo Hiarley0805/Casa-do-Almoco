@@ -78,6 +78,12 @@ beforeEach(() => {
   getDatabase().exec(`
     DELETE FROM financeiro;
     DELETE FROM historico_item_estoque;
+    DELETE FROM item_pedido_adicional;
+    DELETE FROM item_pedido;
+    DELETE FROM pedido;
+    DELETE FROM cardapio_componentes;
+    DELETE FROM cardapio_pratos;
+    DELETE FROM cardapio_componentes_cadastro;
     DELETE FROM itens;
     DELETE FROM user;
     INSERT INTO user (id_user, nome, email, senha, perfil) VALUES
@@ -104,6 +110,26 @@ function estadoPersistido() {
 }
 
 describe('US7/US8 — movimentações manuais pelo preload e IPC', () => {
+  it('preserva Ana como criadora e Beto como responsável pelo fechamento na leitura do pedido', async () => {
+    const item = await novoItem()
+    await api().registrarEntrada(item.id, 2, 1)
+    const prato = await api().criarPrato({
+      nome: 'Prato de teste', preco: 30,
+      componentes: [{ itemId: item.id, nome: item.nome, quantidade: 0.5, unidade: 'kg' }]
+    }, 1)
+    const pedido = await api().criarPedido(1, [{ pratoId: prato.id, quantidade: 1 }], 1)
+    expect(await api().buscarPedidoPorId(pedido.id)).toMatchObject({
+      criadoPorId: 1, criadoPorNome: 'Ana', status: 'aberto'
+    })
+    await api().fecharPedido(pedido.id, 2)
+    expect(await api().buscarPedidoPorId(pedido.id)).toMatchObject({
+      criadoPorId: 1, criadoPorNome: 'Ana', fechadoPorId: 2, fechadoPor: 'Beto', status: 'fechado'
+    })
+    expect(getDatabase().prepare(
+      'SELECT criado_por, criado_por_nome, fechado_por_id, fechado_por FROM pedido WHERE id_pedido = ?'
+    ).get(pedido.id)).toEqual({ criado_por: 1, criado_por_nome: 'Ana', fechado_por_id: 2, fechado_por: 'Beto' })
+  })
+
   it('grava os IDs e os nomes do banco para Ana/Beto e os entrega ao histórico', async () => {
     const item = await novoItem()
     await api().registrarEntrada(item.id, 2, 1)
@@ -213,5 +239,180 @@ describe('US7/US8 — movimentações manuais pelo preload e IPC', () => {
     expect((await api().buscarItemPorId(item.id))?.qtdAtual).toBe(1)
     expect(await api().listarMovimentacoes()).toHaveLength(1)
     expect(await api().listarMovimentacoesFinanceiras()).toEqual([])
+  })
+})
+
+
+async function pratoComEstoque(quantidade = 500, unidade = 'g', preco = 15) {
+  const item = await api().criarItem({
+    nome: 'Arroz Branco', categoria: 'Alimentos', unidade: 'kg', preco: 20, qtdAtual: 5, qtdMinima: 0.1
+  })
+  const prato = await api().criarPrato({
+    nome: 'Executivo', preco,
+    componentes: [{ itemId: item.id, nome: item.nome, quantidade, unidade }]
+  }, 1)
+  return { item, prato }
+}
+
+describe('Regressões pós-merge — cardápio e fechamento via IPC', () => {
+  it.each([9.99, 10, 10.01])('valida preço %s para 500 g a R$ 20/kg no backend', async (preco) => {
+    if (preco < 10) await expect(pratoComEstoque(500, 'g', preco)).rejects.toThrow('custo total')
+    else expect((await pratoComEstoque(500, 'g', preco)).prato.preco).toBe(preco)
+  })
+
+  it('recusa aumentar a composição para R$ 12 sem alterar o prato salvo por R$ 10', async () => {
+    const { item, prato } = await pratoComEstoque(500, 'g', 10)
+    await expect(api().atualizarPrato(prato.id, {
+      nome: prato.nome, preco: 10,
+      componentes: [{ itemId: item.id, nome: item.nome, quantidade: 600, unidade: 'g' }]
+    }, 2)).rejects.toThrow('custo total')
+    expect((await api().listarPratos()).find(p => p.id === prato.id)).toEqual(prato)
+  })
+
+  it('fecha 500 g com baixa de 0,5 kg, histórico identificado e receita', async () => {
+    const { item, prato } = await pratoComEstoque()
+    const pedido = await api().criarPedido(10, [{ pratoId: prato.id, quantidade: 1 }], 1)
+    const antes = estadoPersistido()
+    expect((await api().buscarItemPorId(item.id))?.qtdAtual).toBe(5)
+    expect(antes.financeiro).toEqual([])
+    await api().fecharPedido(pedido.id, 2)
+    expect((await api().buscarItemPorId(item.id))?.qtdAtual).toBe(4.5)
+    expect(await api().listarMovimentacoes()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ tipo: 'SAIDA', itemId: item.id, quantidade: 0.5, unidade: 'kg', userId: 2, responsavel: `Pedido #${pedido.id} (Beto)` })
+    ]))
+    expect(await api().listarMovimentacoesFinanceiras()).toEqual([
+      expect.objectContaining({ tipo: 'RECEITA', pedidoId: pedido.id, valor: 15 })
+    ])
+    const confirmado = estadoPersistido()
+    await expect(api().fecharPedido(pedido.id, 2)).rejects.toThrow('já foi fechado')
+    expect(estadoPersistido()).toEqual(confirmado)
+  })
+
+  it('estoque insuficiente mantém pedido aberto sem saldo, histórico ou receita parciais', async () => {
+    const { prato } = await pratoComEstoque(6, 'kg', 150)
+    const pedido = await api().criarPedido(11, [{ pratoId: prato.id, quantidade: 1 }], 1)
+    const antes = estadoPersistido()
+    await expect(api().fecharPedido(pedido.id, 2)).rejects.toThrow('Estoque insuficiente')
+    expect(estadoPersistido()).toEqual(antes)
+    expect((await api().buscarPedidoPorId(pedido.id))?.status).toBe('aberto')
+  })
+
+  it.each(['financeiro', 'historico_item_estoque'] as const)(
+    'rollback completo quando a inserção em %s falha, sem alerta', async (tabela) => {
+      const { prato } = await pratoComEstoque()
+      const pedido = await api().criarPedido(12, [{ pratoId: prato.id, quantidade: 1 }], 1)
+      const antes = estadoPersistido()
+      const emitir = vi.spyOn(ControladorDeItem, 'emitirNotificacao')
+      getDatabase().exec(`CREATE TEMP TRIGGER falha_fechamento BEFORE INSERT ON ${tabela}
+        BEGIN SELECT RAISE(ABORT, 'falha controlada de fechamento'); END`)
+      try {
+        await expect(api().fecharPedido(pedido.id, 2)).rejects.toThrow('Nenhuma alteração foi aplicada')
+        expect(estadoPersistido()).toEqual(antes)
+        expect((await api().buscarPedidoPorId(pedido.id))?.status).toBe('aberto')
+        expect(emitir).not.toHaveBeenCalled()
+      } finally { getDatabase().exec('DROP TRIGGER falha_fechamento') }
+    }
+  )
+})
+
+
+describe('Regressões pós-merge — itens completos do pedido via IPC', () => {
+  it('salva, reabre, edita e fecha prato decorado com avulso vinculado preservando total e consumo', async () => {
+    const { item: arroz, prato } = await pratoComEstoque(500, 'g', 30)
+    const bacon = await api().criarItem({ nome: 'Bacon', categoria: 'Carnes', unidade: 'kg', preco: 40, qtdAtual: 2, qtdMinima: 0.1 })
+    const suco = await api().criarItem({ nome: 'Suco', categoria: 'Bebidas', unidade: 'L', preco: 5, qtdAtual: 10, qtdMinima: 1 })
+    const itens = [
+      { pratoId: prato.id, quantidade: 2, adicionais: [
+        { tipo: 'estoque' as const, itemId: bacon.id, quantidade: 100, unidade: 'g' as const, precoAdicional: 6.5, descricao: 'Bacon Extra' },
+        { tipo: 'livre' as const, descricao: 'Molho', precoAdicional: 3.5 },
+        { tipo: 'desconto' as const, percentual: 10, descricao: 'Fidelidade' }
+      ] },
+      { pratoId: null, itemId: suco.id, nome: suco.nome, precoUnitario: 5, quantidade: 3,
+        adicionais: [{ tipo: 'livre' as const, descricao: 'Gelo', precoAdicional: 1 }] }
+    ]
+    const pedido = await api().criarPedido(20, itens, 1)
+    expect(pedido.valor).toBe(90)
+    const reaberto = await api().buscarPedidoPorId(pedido.id)
+    expect(reaberto).toEqual(pedido)
+    expect(reaberto?.itens[0]).toMatchObject({ precoBase: 30, precoUnitario: 36, quantidade: 2 })
+    expect(reaberto?.itens[0].nome).toContain('Fidelidade -10%')
+    expect(reaberto?.itens[0].adicionais).toHaveLength(3)
+    expect(reaberto?.itens[1]).toMatchObject({ itemId: suco.id, precoBase: 5, precoUnitario: 6 })
+    expect((await api().buscarItemPorId(arroz.id))?.qtdAtual).toBe(5)
+    expect((await api().listarMovimentacoes()).filter(m => m.tipo === 'SAIDA')).toEqual([])
+    expect(await api().listarMovimentacoesFinanceiras()).toEqual([])
+
+    const atualizado = await api().atualizarPedido(pedido.id, [{ ...itens[0], quantidade: 3 }, itens[1]])
+    expect(atualizado.valor).toBe(126)
+    expect(atualizado.itens[0].precoUnitario).toBe(36)
+    expect(await api().buscarPedidoPorId(pedido.id)).toEqual(atualizado)
+    expect(getDatabase().prepare('SELECT COUNT(*) AS n FROM item_pedido_adicional').get()).toEqual({ n: 4 })
+    await api().fecharPedido(pedido.id, 2)
+    const fechado = await api().buscarPedidoPorId(pedido.id)
+    expect(fechado).toMatchObject({ status: 'fechado', valor: 126, criadoPorNome: 'Ana', fechadoPor: 'Beto' })
+    expect(fechado?.itens).toEqual(atualizado.itens)
+    expect((await api().buscarItemPorId(arroz.id))?.qtdAtual).toBe(3.5)
+    expect((await api().buscarItemPorId(bacon.id))?.qtdAtual).toBe(1.7)
+    expect((await api().buscarItemPorId(suco.id))?.qtdAtual).toBe(7)
+    expect(await api().listarMovimentacoes()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ itemId: arroz.id, tipo: 'SAIDA', quantidade: 1.5, userId: 2 }),
+      expect.objectContaining({ itemId: bacon.id, tipo: 'SAIDA', quantidade: 0.3, userId: 2 }),
+      expect.objectContaining({ itemId: suco.id, tipo: 'SAIDA', quantidade: 3, userId: 2 })
+    ]))
+    expect(await api().listarMovimentacoesFinanceiras()).toEqual([
+      expect.objectContaining({ pedidoId: pedido.id, tipo: 'RECEITA', valor: 126 })
+    ])
+  })
+
+  it('não aplica baixa parcial quando apenas o adicional físico está sem saldo', async () => {
+    const { prato } = await pratoComEstoque()
+    const extra = await api().criarItem({ nome: 'Extra', categoria: 'Carnes', unidade: 'kg', preco: 10, qtdAtual: 1, qtdMinima: 0.1 })
+    const pedido = await api().criarPedido(21, [{ pratoId: prato.id, quantidade: 1,
+      adicionais: [{ tipo: 'estoque', itemId: extra.id, quantidade: 2, unidade: 'kg', precoAdicional: 20 }]
+    }], 1)
+    const antes = estadoPersistido()
+    await expect(api().fecharPedido(pedido.id, 2)).rejects.toThrow('Estoque insuficiente')
+    expect(estadoPersistido()).toEqual(antes)
+    expect((await api().buscarPedidoPorId(pedido.id))?.status).toBe('aberto')
+  })
+})
+
+describe('Compatibilidade de autoria e valores pelo IPC', () => {
+  it('preserva o nome numérico gravado quando há ID de fechamento, mesmo existindo outro usuário de ID 5', async () => {
+    getDatabase().exec(`
+      INSERT INTO user (id_user, nome, email, senha) VALUES
+        (3, '5', 'nome-numerico@example.com', 'hash-de-teste'),
+        (5, 'Outro Usuário', 'id-cinco@example.com', 'hash-de-teste');
+    `)
+    const { prato } = await pratoComEstoque()
+    const pedido = await api().criarPedido(30, [{ pratoId: prato.id, quantidade: 1 }], 1)
+    const fechado = await api().fecharPedido(pedido.id, 3)
+    expect(fechado.pedido).toMatchObject({ fechadoPorId: 3, fechadoPor: '5' })
+    expect(await api().buscarPedidoPorId(pedido.id)).toMatchObject({ fechadoPorId: 3, fechadoPor: '5' })
+    expect((await api().listarPedidosFechados())[0]).toMatchObject({ fechadoPorId: 3, fechadoPor: '5' })
+    expect(getDatabase().prepare('SELECT fechado_por_id, fechado_por FROM pedido WHERE id_pedido = ?')
+      .get(pedido.id)).toEqual({ fechado_por_id: 3, fechado_por: '5' })
+  })
+
+  it('continua resolvendo ID textual legado sem fechado_por_id e mantém o valor registrado se o usuário não existe', async () => {
+    getDatabase().prepare('INSERT INTO user (id_user, nome, email, senha) VALUES (?, ?, ?, ?)')
+      .run(5, 'Usuário Legado', 'legado-cinco@example.com', 'hash-de-teste')
+    const { prato } = await pratoComEstoque()
+    const pedido = await api().criarPedido(31, [{ pratoId: prato.id, quantidade: 1 }], 1)
+    await api().fecharPedido(pedido.id, '5')
+    expect(getDatabase().prepare('SELECT fechado_por_id, fechado_por FROM pedido WHERE id_pedido = ?')
+      .get(pedido.id)).toEqual({ fechado_por_id: null, fechado_por: '5' })
+    expect(await api().buscarPedidoPorId(pedido.id)).toMatchObject({ fechadoPorId: null, fechadoPor: 'Usuário Legado' })
+    getDatabase().prepare('DELETE FROM user WHERE id_user = ?').run(5)
+    expect(await api().buscarPedidoPorId(pedido.id)).toMatchObject({ fechadoPorId: null, fechadoPor: '5' })
+  })
+
+  it.each([NaN, Infinity])('recusa preço %s pelo IPC ao criar e editar prato sem alterar os dados', async (preco) => {
+    const { prato } = await pratoComEstoque()
+    const dados = { nome: prato.nome, preco, componentes: prato.componentes }
+    const mensagem = 'O preço do prato deve ser um número finito maior que zero.'
+    await expect(api().criarPrato({ ...dados, nome: 'Prato inválido' }, 1)).rejects.toThrow(mensagem)
+    await expect(api().atualizarPrato(prato.id, dados, 2)).rejects.toThrow(mensagem)
+    expect(await api().listarPratos()).toEqual([prato])
   })
 })

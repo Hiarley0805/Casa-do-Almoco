@@ -1,3 +1,4 @@
+import { ErroEstoque } from '../../Item'
 import type { PedidoModel } from '../../Pedido'
 import type { AtorAuditoria } from '../../Prato'
 import { ValidadorDeAtor } from '../../modelsCardapio/validacao/ValidadorDeAtor'
@@ -32,7 +33,7 @@ export class FechamentoPedidoFacadeImpl implements IFechamentoPedidoFacade {
     if (typeof responsavelFechamento === 'number') {
       return new ValidadorDeAtor().validar(responsavelFechamento)
     }
-    return (responsavelFechamento ?? '').trim()
+    return typeof responsavelFechamento === 'string' ? responsavelFechamento.trim() : ''
   }
 
   private exigirPedidoFechavel(idPedido: number): PedidoModel {
@@ -57,7 +58,7 @@ export class FechamentoPedidoFacadeImpl implements IFechamentoPedidoFacade {
     try {
       fechado = QueryPedido.fechar(idPedido, usuario)
     } catch (erro) {
-      console.error('[fechar pedido]', erro)
+      if (erro instanceof ErroEstoque) throw erro
       throw new Error('Falha ao fechar o pedido. Nenhuma alteração foi aplicada.')
     }
     if (!fechado) {

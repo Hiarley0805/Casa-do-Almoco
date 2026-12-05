@@ -13,8 +13,8 @@ export class EstoqueFacadeImpl implements IEstoqueFacade {
     return validarEstoqueDoPedido(pedido)
   }
 
-  baixar(itensDoPedido: ItensDoPedido[]): void {
-    baixarEstoqueDoPedido(itensDoPedido)
+  baixar(itensDoPedido: ItensDoPedido[], responsavel: string, userId?: number): void {
+    baixarEstoqueDoPedido(itensDoPedido, responsavel, userId)
   }
 
   listarEmAlerta(consumoPorItem: ConsumoPorItem): ItemModel[] {

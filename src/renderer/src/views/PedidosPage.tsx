@@ -78,7 +78,9 @@ function paraPedido(dados: PedidoData): Pedido {
     criadoEm: paraData(dados.criadoEm) ?? '',
     fechadoEm: paraData(dados.fechadoEm),
     fechadoPor: dados.fechadoPor ?? undefined,
-    usuarioNome: dados.criadoPorNome ?? dados.usuarioNome,
+    usuarioNome: dados.criadoPorId == null && dados.criadoPorNome === 'Não informado'
+      ? dados.usuarioNome ?? dados.criadoPorNome
+      : dados.criadoPorNome ?? dados.usuarioNome,
     total: dados.valor,
     itens: dados.itens.map((item) => ({
       id: item.id,

@@ -90,7 +90,7 @@ it('renderiza o modal de cadastro de componentes com campos de nome e valor', ()
   expect(html).toContain('id="cadastro-componente-valor"')
 })
 
-it('renderiza o modal de cadastro de prato apenas com nome e preço, sem opção de adicionar componente', () => {
+it('renderiza o cadastro de prato com nome, preço e opção de adicionar componentes', () => {
   const html = renderToStaticMarkup(
     createElement(CadastroPratoModal, {
       isOpen: true,
@@ -101,6 +101,6 @@ it('renderiza o modal de cadastro de prato apenas com nome e preço, sem opção
   )
   expect(html).toContain('Nome do prato')
   expect(html).toContain('Preço do prato')
-  expect(html).not.toContain('Adicionar componente')
-  expect(html).not.toContain('Componentes do prato')
+  expect(html).toContain('Adicionar componente')
+  expect(html).toContain('Componentes do prato')
 })

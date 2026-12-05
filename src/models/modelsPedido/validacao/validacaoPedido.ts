@@ -2,7 +2,7 @@ import { consolidarItensPedido, type ItemPedidoEntrada } from '../../Pedido'
 import type { AtorAuditoria } from '../../Prato'
 import type { IValidador } from '../../modelsCardapio/validacao/IValidador'
 import { ValidadorDeAtor } from '../../modelsCardapio/validacao/ValidadorDeAtor'
-import { arredondarQtd } from '../estoque/arredondarQtd'
+import { arredondarQtd, validarCasasDecimaisQtd } from '../../Unidade'
 import {
   ItemAvulsoNormalizador,
   ItemPratoNormalizador,
@@ -38,6 +38,9 @@ export function normalizarItens(itens: ItemPedidoEntrada[]): ItemPedidoEntrada[]
 
   const normalizados = itens.map((item): ItemPedidoEntrada => {
     if (!item) throw new Error('Item do pedido inválido.')
+    if (typeof item.quantidade === 'number' && Number.isFinite(item.quantidade) && item.quantidade > 0) {
+      validarCasasDecimaisQtd(item.quantidade)
+    }
     const qtd = typeof item.quantidade === 'number' ? arredondarQtd(item.quantidade) : NaN
     return normalizadorPara(item).normalizar(item, qtd)
   })

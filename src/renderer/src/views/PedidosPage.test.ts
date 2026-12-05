@@ -57,3 +57,17 @@ it('recupera o atendente persistido e o vínculo do avulso ao exibir um pedido f
   expect(exibido).toMatchObject({ usuarioNome: 'Ana', status: 'fechado', total: 15 })
   expect(exibido.itens[0]).toMatchObject({ itemId: 42, tipo: 'avulso', subtotal: 15 })
 })
+
+
+it('preserva o nome legado do atendente quando o pedido migrado não identifica o criador', async () => {
+  const migrado = { ...pedido, criadoPorId: null, criadoPorNome: 'Não informado', usuarioNome: 'Ana' }
+  vi.stubGlobal('window', { api: {
+    listarPedidosAbertos: vi.fn().mockResolvedValue([]),
+    listarPedidosFechados: vi.fn().mockResolvedValue([migrado])
+  } })
+  renderToStaticMarkup(createElement(PedidosPage))
+  const ler = vi.mocked(useLeituraIpc).mock.lastCall![0]
+  estado.pedidos = await ler() as Pedido[]
+  renderToStaticMarkup(createElement(PedidosPage))
+  expect(vi.mocked(Pedidos).mock.lastCall![0].pedidos![0].usuarioNome).toBe('Ana')
+})
