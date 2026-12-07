@@ -1,5 +1,5 @@
-appId: com.electron.app
-productName: casa-do-almoco
+appId: com.casadoalmoco.app
+productName: Casa do Almoço
 directories:
   buildResources: build
 files:
