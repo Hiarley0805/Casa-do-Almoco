@@ -35,6 +35,9 @@ linux:
     - deb
   maintainer: electronjs.org
   category: Utility
+  icon: build/icon.png
+  synopsis: Aplicativo de gerenciamento do restaurante
+  description: Aplicativo de gerenciamento do restaurante
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false
