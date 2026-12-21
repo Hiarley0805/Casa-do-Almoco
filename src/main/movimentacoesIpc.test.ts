@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { ipcRenderer } from 'electron'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CustomApi } from '../preload/index.d'
-import { getDatabase } from './database'
+import { getDatabase, initDatabase } from './database'
 import { ControladorDeItem } from '../controllers/itemControllers/ControladorDeItem'
 
 const runtime = vi.hoisted(() => ({
@@ -414,5 +414,28 @@ describe('Compatibilidade de autoria e valores pelo IPC', () => {
     await expect(api().criarPrato({ ...dados, nome: 'Prato inválido' }, 1)).rejects.toThrow(mensagem)
     await expect(api().atualizarPrato(prato.id, dados, 2)).rejects.toThrow(mensagem)
     expect(await api().listarPratos()).toEqual([prato])
+  })
+})
+
+
+describe('Histórico obrigatório no fechamento via IPC', () => {
+  it('ausência da tabela obrigatória de histórico impede fechar e preserva saldo, financeiro e pedido, sem alertas', async () => {
+    const { prato } = await pratoComEstoque()
+    const pedido = await api().criarPedido(47, [{ pratoId: prato.id, quantidade: 3 }], 1)
+    const db = getDatabase()
+    const antes = estadoPersistido()
+    const emitir = vi.spyOn(ControladorDeItem, 'emitirNotificacao')
+    db.exec('DROP TABLE historico_item_estoque')
+    try {
+      await expect(api().fecharPedido(pedido.id, 2)).rejects.toThrow(
+        'Nenhuma alteração foi aplicada'
+      )
+      expect(db.prepare('SELECT * FROM itens ORDER BY id').all()).toEqual(antes.itens)
+      expect(db.prepare('SELECT * FROM financeiro ORDER BY id').all()).toEqual(antes.financeiro)
+      expect((await api().buscarPedidoPorId(pedido.id))?.status).toBe('aberto')
+      expect(emitir).not.toHaveBeenCalled()
+    } finally {
+      initDatabase()
+    }
   })
 })
