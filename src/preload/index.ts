@@ -22,6 +22,8 @@ const api: CustomApi = {
     ipcRenderer.invoke('cardapio:componentes-listar'),
   criarComponenteCardapio: (dados: NovoComponenteCadastradoInput): Promise<ComponenteCadastradoData> =>
     ipcRenderer.invoke('cardapio:componentes-criar', dados),
+  atualizarComponenteCardapio: (id, dados) =>
+    ipcRenderer.invoke('cardapio:componentes-atualizar', { id, dados }),
   removerComponenteCardapio: (id: number): Promise<boolean> =>
     ipcRenderer.invoke('cardapio:componentes-remover', id),
 

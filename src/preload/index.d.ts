@@ -1,3 +1,4 @@
+import type { IngredienteComponenteInput, IngredienteComponenteModel } from '../models/Prato'
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type {
   AdicionalItemPedido,
@@ -74,6 +75,7 @@ export interface PrimeiroUsuarioInput {
 }
 
 export interface ComponentePratoData {
+  componenteCadastradoId?: number
   id: number
   itemId?: number
   nome: string
@@ -96,6 +98,7 @@ export interface PratoData {
 }
 
 export interface ComponentePratoInput {
+  componenteCadastradoId?: number
   itemId?: number
   nome: string
   quantidade: number
@@ -110,6 +113,9 @@ export interface NovoPratoInput {
 }
 
 export interface ComponenteCadastradoData {
+  ingredientes: IngredienteComponenteModel[]
+  receitaConfigurada: boolean
+  custo: number
   id: number
   nome: string
   valor: number
@@ -117,6 +123,7 @@ export interface ComponenteCadastradoData {
 }
 
 export interface NovoComponenteCadastradoInput {
+  ingredientes: IngredienteComponenteInput[]
   nome: string
   valor: number
 }
@@ -152,6 +159,10 @@ export interface CustomApi {
   removerPrato: (id: number) => Promise<boolean>
   listarComponentesCardapio: () => Promise<ComponenteCadastradoData[]>
   criarComponenteCardapio: (dados: NovoComponenteCadastradoInput) => Promise<ComponenteCadastradoData>
+  atualizarComponenteCardapio: (
+    id: number,
+    dados: NovoComponenteCadastradoInput
+  ) => Promise<ComponenteCadastradoData>
   removerComponenteCardapio: (id: number) => Promise<boolean>
   listarItens: () => Promise<ItemData[]>
   criarItem: (dados: NovoItemInput) => Promise<ItemData>

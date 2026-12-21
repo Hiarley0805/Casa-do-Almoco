@@ -48,9 +48,16 @@ function unidadesDosComponentes(item: ItemModel): string[] {
     'SELECT item_id, nome, unidade FROM cardapio_componentes WHERE item_id = ? OR item_id IS NULL'
   ).all(item.id) as { item_id: number | null; nome: string; unidade: string }[]
   const nome = normalizarNomeCardapio(item.nome)
-  return componentes
+  const unidades = componentes
     .filter((componente) => componente.item_id !== null || normalizarNomeCardapio(componente.nome) === nome)
     .map((componente) => componente.unidade)
+  if (tabelaExiste(getDatabase(), 'cardapio_componente_ingredientes')) {
+    const ingredientes = getDatabase()
+      .prepare('SELECT unidade FROM cardapio_componente_ingredientes WHERE item_id = ?')
+      .all(item.id) as { unidade: string }[]
+    unidades.push(...ingredientes.map((i) => i.unidade))
+  }
+  return unidades
 }
 
 function salvarQuantidade(id: number, novaQtd: number): ItemModel | null {

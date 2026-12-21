@@ -479,7 +479,10 @@ export default function DetalhesPratoModal({
                               className="mt-1.5 w-full px-2.5 py-2 bg-gray-50/50 border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#5b9e31] focus:bg-white transition-all disabled:bg-gray-50"
                             >
                               {(() => {
-                                const opcoes = opcoesUnidade(insumoDe(item));
+                                const opcoes =
+                                  item.componenteCadastradoId !== undefined
+                                    ? ['unid.']
+                                    : opcoesUnidade(insumoDe(item))
                                 return (
                                   <>
                                     {!opcoes.includes(item.unidade) && (
@@ -501,7 +504,13 @@ export default function DetalhesPratoModal({
                           {/* Custo (estoque ou componente cadastrado) */}
                           <CustoIngredientePrato
                             insumo={insumoDe(item)}
-                            precoRegistrado={item.preco}
+                            precoRegistrado={
+                              item.componenteCadastradoId !== undefined
+                                ? (componentesCadastrados.find(
+                                    (c) => Number(c.id) === Number(item.componenteCadastradoId)
+                                  )?.custo ?? item.preco)
+                                : item.preco
+                            }
                           />
 
                           {/* Remover componente */}

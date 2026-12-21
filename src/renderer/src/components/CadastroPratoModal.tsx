@@ -46,7 +46,18 @@ const arredondar2 = (valor: number): number =>
 const formatarDecimalPtBr = (valor: number): string =>
   arredondar2(valor).toFixed(2).replace('.', ',');
 
-const custoUnitario = (item: ComponenteFormulario, insumos: ItemData[]): number => {
+const custoUnitario = (
+  item: ComponenteFormulario,
+  insumos: ItemData[],
+  cadastrados: ComponenteCadastrado[]
+): number => {
+  if (item.componenteCadastradoId !== undefined) {
+    return (
+      cadastrados.find((c) => Number(c.id) === Number(item.componenteCadastradoId))?.custo ??
+      item.preco ??
+      0
+    )
+  }
   if (item.itemId !== undefined) {
     const insumo = insumos.find((opcao) => opcao.id === item.itemId);
     return insumo ? (converterQuantidade(1, item.unidade, insumo.unidade) ?? NaN) * insumo.preco : 0;
@@ -54,14 +65,22 @@ const custoUnitario = (item: ComponenteFormulario, insumos: ItemData[]): number 
   return Number.isFinite(item.preco) ? (item.preco as number) : 0;
 };
 
-const subtotalComponente = (item: ComponenteFormulario, insumos: ItemData[]): number => {
+const subtotalComponente = (
+  item: ComponenteFormulario,
+  insumos: ItemData[],
+  cadastrados: ComponenteCadastrado[]
+): number => {
   const quantidade = parseDecimal(item.quantidade);
-  return (Number.isFinite(quantidade) ? quantidade : 0) * custoUnitario(item, insumos);
+  return (Number.isFinite(quantidade) ? quantidade : 0) * custoUnitario(item, insumos, cadastrados)
 };
 
-const somarComponentes = (lista: ComponenteFormulario[], insumos: ItemData[]): number =>
+const somarComponentes = (
+  lista: ComponenteFormulario[],
+  insumos: ItemData[],
+  cadastrados: ComponenteCadastrado[]
+): number =>
   arredondar2(
-    lista.reduce((total, item) => total + subtotalComponente(item, insumos), 0),
+    lista.reduce((total, item) => total + subtotalComponente(item, insumos, cadastrados), 0)
   );
 
 const novoComponente = (): ComponenteFormulario => ({
@@ -138,7 +157,11 @@ export default function CadastroPratoModal({
     }
 
     const candidato = novoComponente();
-    const somaComNovo = somarComponentes([...componentes, candidato], insumos);
+    const somaComNovo = somarComponentes(
+      [...componentes, candidato],
+      insumos,
+      componentesCadastrados
+    )
 
     if (somaComNovo > precoPrato) {
       setErro(MENSAGEM_LIMITE_SUPERADO);
@@ -160,7 +183,10 @@ export default function CadastroPratoModal({
     setComponentes(proximos);
 
     const precoPrato = obterPrecoPratoAtual();
-    if (precoPrato !== null && somarComponentes(proximos, insumos) > precoPrato) {
+    if (
+      precoPrato !== null &&
+      somarComponentes(proximos, insumos, componentesCadastrados) > precoPrato
+    ) {
       setErro(MENSAGEM_LIMITE_SUPERADO);
     }
   };
@@ -230,7 +256,7 @@ export default function CadastroPratoModal({
       return null;
     }
 
-    if (somarComponentes(componentes, insumos) > arredondar2(preco)) {
+    if (somarComponentes(componentes, insumos, componentesCadastrados) > arredondar2(preco)) {
       setErro(MENSAGEM_LIMITE_SUPERADO);
       return null;
     }
@@ -463,7 +489,10 @@ export default function CadastroPratoModal({
                           }
                           className="mt-1.5 w-full rounded-md border border-gray-200 bg-white px-2 py-2 text-xs font-normal text-gray-800 outline-none focus:ring-1 focus:ring-[#5b9e31]"
                         >
-                          {opcoesUnidade(insumoDe(item)).map((unidade) => (
+                          {(item.componenteCadastradoId !== undefined
+                            ? ['unid.']
+                            : opcoesUnidade(insumoDe(item))
+                          ).map((unidade) => (
                             <option key={unidade} value={unidade}>
                               {unidade}
                             </option>
@@ -474,7 +503,13 @@ export default function CadastroPratoModal({
                       {/* CUSTO (vem do estoque ou do componente cadastrado) */}
                       <CustoIngredientePrato
                         insumo={insumoDe(item)}
-                        precoRegistrado={item.preco}
+                        precoRegistrado={
+                          item.componenteCadastradoId !== undefined
+                            ? (componentesCadastrados.find(
+                                (c) => Number(c.id) === Number(item.componenteCadastradoId)
+                              )?.custo ?? item.preco)
+                            : item.preco
+                        }
                       />
 
                       {/* REMOVER */}

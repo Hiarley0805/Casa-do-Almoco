@@ -1,3 +1,4 @@
+import { resolverReceitaComponente } from '../modelsCardapio/receitaComponente'
 import type { AtorAuditoria } from '../Prato'
 import { EstoqueFacade } from './facades/EstoqueFacade'
 import { getDatabase } from '../../main/database'
@@ -65,6 +66,7 @@ export interface ItemPedidoAdicionalRow {
   id_item_pedido: number
   tipo: TipoAdicionalPedido
   item_estoque_id: number | null
+  componente_cadastro_id?: number | null
   descricao: string
   quantidade: number
   unidade: string | null
@@ -74,6 +76,7 @@ export interface ItemPedidoAdicionalRow {
 interface AdicionalPersistir {
   tipo: TipoAdicionalPedido
   itemEstoqueId: number | null
+  componenteCadastradoId?: number
   descricao: string
   quantidade: number
   unidade: string | null
@@ -93,6 +96,9 @@ function mapearAdicionalRow(row: ItemPedidoAdicionalRow): AdicionalItemPedido {
   return {
     id: row.id,
     tipo: row.tipo,
+    ...(row.componente_cadastro_id != null
+      ? { componenteCadastradoId: row.componente_cadastro_id }
+      : {}),
     ...(row.item_estoque_id !== null ? { itemId: row.item_estoque_id } : {}),
     descricao: row.descricao,
     quantidade: Number(row.quantidade),
@@ -119,6 +125,14 @@ function formatarDescricaoDecorada(
         },
         precoAdicional: adicional.valor,
         descricao: adicional.descricao
+      }
+    }
+    if (adicional.tipo === 'componente') {
+      return {
+        tipo: 'componente',
+        descricao: adicional.descricao,
+        precoAdicional: adicional.valor * adicional.quantidade,
+        consumos: []
       }
     }
     if (adicional.tipo === 'livre') {
@@ -300,6 +314,33 @@ function resolverAdicionaisEntrada(
         unidade,
         valor: adicional.precoAdicional
       })
+    } else if (adicional.tipo === 'componente') {
+      const receita = resolverReceitaComponente(
+        adicional.componenteCadastradoId,
+        adicional.quantidade
+      )
+      for (const consumo of receita.consumos) {
+        quantidadeParaBaixa(consumo.quantidade * quantidadePedido, consumo)
+      }
+      const componente = QueryCardapio.buscarComponenteCadastradoPorId(
+        adicional.componenteCadastradoId
+      )!
+      const descricao = adicional.descricao || componente.nome
+      resolvidos.push({
+        tipo: 'componente',
+        descricao,
+        precoAdicional: adicional.precoAdicional * adicional.quantidade,
+        consumos: receita.consumos
+      })
+      persistir.push({
+        tipo: 'componente',
+        itemEstoqueId: null,
+        componenteCadastradoId: componente.id,
+        descricao,
+        quantidade: adicional.quantidade,
+        unidade: 'unid.',
+        valor: adicional.precoAdicional
+      })
     } else if (adicional.tipo === 'livre') {
       resolvidos.push({
         tipo: 'livre',
@@ -353,6 +394,13 @@ function inserirLinhaPedido(idPedido: number, item: ItemPedidoEntrada, precoBase
     if (!prato) throw new Error(`Prato com ID ${item.pratoId} não encontrado no cardápio.`)
     const componentesConsumo: ConsumoInsumo[] = []
     for (const componente of prato.componentes) {
+      if (componente.componenteCadastradoId !== undefined) {
+        componentesConsumo.push(
+          ...resolverReceitaComponente(componente.componenteCadastradoId, componente.quantidade)
+            .consumos
+        )
+        continue
+      }
       const insumo = QueryCardapio.buscarInsumo(componente)
       if (insumo) {
         const porPorcao = quantidadeEmEstoque(componente, insumo.unidade)
@@ -363,8 +411,11 @@ function inserirLinhaPedido(idPedido: number, item: ItemPedidoEntrada, precoBase
           quantidade: porPorcao,
           unidade: insumo.unidade
         })
+      } else if (QueryCardapio.ehComponenteCadastrado(componente.nome)) {
+        throw new ErroEstoque(
+          `Configure e selecione novamente o componente "${componente.nome}" antes de utilizar o prato.`
+        )
       } else if (unidadeEstoqueValida(componente.unidade)) {
-        // Sem vínculo inequívoco, a receita ainda define a precisão na sua própria unidade.
         quantidadeParaBaixa(componente.quantidade * item.quantidade, {
           nome: componente.nome,
           unidade: componente.unidade
@@ -396,14 +447,15 @@ function inserirLinhaPedido(idPedido: number, item: ItemPedidoEntrada, precoBase
   if (persistir.length > 0) {
     const idItemPedido = Number(resultado.lastInsertRowid)
     const inserirAdicional = db.prepare(
-      `INSERT INTO item_pedido_adicional (id_item_pedido, tipo, item_estoque_id, descricao, quantidade, unidade, valor)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO item_pedido_adicional (id_item_pedido, tipo, item_estoque_id, componente_cadastro_id, descricao, quantidade, unidade, valor)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
     for (const adicional of persistir) {
       inserirAdicional.run(
         idItemPedido,
         adicional.tipo,
         adicional.itemEstoqueId,
+        adicional.componenteCadastradoId ?? null,
         adicional.descricao,
         adicional.quantidade,
         adicional.unidade,

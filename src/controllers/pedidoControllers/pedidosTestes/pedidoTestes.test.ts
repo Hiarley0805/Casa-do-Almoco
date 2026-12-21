@@ -82,8 +82,8 @@ describe('US6 - Controlador de Pedido', () => {
       DELETE FROM historico_item_estoque;
       DELETE FROM item_pedido;
       DELETE FROM pedido;
-      DELETE FROM cardapio_componentes_cadastro;
       DELETE FROM cardapio_componentes;
+      DELETE FROM cardapio_componentes_cadastro;
       DELETE FROM cardapio_pratos;
       DELETE FROM itens;
       DELETE FROM user WHERE id_user <> 1;
@@ -1023,14 +1023,23 @@ describe('US6 - Controlador de Pedido', () => {
     })
 
     it('permite fechar pedido com prato que usa componente cadastrado pelo cardápio', () => {
-      ControladorDeCardapio.criarComponenteCadastrado({ nome: 'Molho Especial', valor: 4.5 })
+      const molho = ControladorDeCardapio.criarComponenteCadastrado({
+        nome: 'Molho Especial',
+        valor: 4.5,
+        ingredientes: [{ itemId: carneId, quantidade: 10, unidade: 'g' }]
+      })
       const prato = ControladorDeCardapio.criarPrato(
         {
           nome: 'Lanche com Molho',
           preco: 25,
           componentes: [
             { itemId: refriId, nome: 'Refrigerante Lata', quantidade: 1, unidade: 'unid.' },
-            { nome: 'Molho Especial', quantidade: 1, unidade: 'unid.', preco: 4.5 }
+            {
+              componenteCadastradoId: molho.id,
+              nome: 'Molho Especial',
+              quantidade: 1,
+              unidade: 'unid.'
+            }
           ]
         },
         1
@@ -1041,6 +1050,7 @@ describe('US6 - Controlador de Pedido', () => {
 
       expect(fechado.status).toBe('fechado')
       expect(fechado.valor).toBe(50)
+      expect(ControladorDeItem.buscarPorId(carneId)?.qtdAtual).toBe(9.98)
       expect(ControladorDeItem.buscarPorId(refriId)?.qtdAtual).toBe(10)
     })
   })

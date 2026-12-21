@@ -84,6 +84,17 @@ export function adicionaisPedidoIpc(valor: unknown): AdicionalItemPedidoEntrada[
   }
   return Array.from(valor, (entrada): AdicionalItemPedidoEntrada => {
     const dados = registroIpc(entrada)
+    if (dados.tipo === 'componente') {
+      return {
+        tipo: 'componente',
+        componenteCadastradoId: idIpc(dados.componenteCadastradoId, 'Componente'),
+        quantidade: numeroPositivoIpc(dados.quantidade, 'A quantidade do adicional'),
+        precoAdicional: numeroIpc(dados.precoAdicional, 'O preço do adicional'),
+        ...(dados.descricao === undefined
+          ? {}
+          : { descricao: textoIpc(dados.descricao, 'A descrição') })
+      }
+    }
     if (dados.tipo === 'estoque') {
       return {
         tipo: 'estoque',
@@ -145,15 +156,20 @@ export function pratoIpc(valor: unknown): NovoPratoInput {
     nome: textoIpc(nome, 'O nome do prato'),
     preco: numeroPositivoIpc(preco, 'O preço do prato'),
     componentes: Array.from(listaComponentes, (entrada: unknown): ComponentePratoInput => {
-      const { itemId, nome, quantidade, unidade, preco } = registroIpc(entrada)
+      const { itemId, componenteCadastradoId, nome, quantidade, unidade, preco } =
+        registroIpc(entrada)
       return {
         itemId: itemId === undefined ? undefined : idIpc(itemId, 'Identificador de ingrediente'),
+        componenteCadastradoId:
+          componenteCadastradoId === undefined
+            ? undefined
+            : idIpc(componenteCadastradoId, 'Identificador de componente'),
         nome: textoIpc(nome, 'O nome do componente'),
         quantidade: numeroPositivoIpc(quantidade, 'A quantidade do componente'),
         unidade: textoIpc(unidade, 'O campo de unidade do componente'),
         // Componentes vinculados usam o custo do estoque.
         preco:
-          itemId === undefined && preco !== undefined
+          itemId === undefined && componenteCadastradoId === undefined && preco !== undefined
             ? numeroIpc(preco, 'O preço do componente')
             : undefined
       }
@@ -162,9 +178,17 @@ export function pratoIpc(valor: unknown): NovoPratoInput {
 }
 
 export function componenteCardapioIpc(valor: unknown): NovoComponenteCadastradoInput {
-  const { nome, valor: preco } = registroIpc(valor)
+  const { nome, valor: preco, ingredientes } = registroIpc(valor)
   return {
     nome: textoIpc(nome, 'O nome do componente'),
-    valor: numeroIpc(preco, 'O valor do componente')
+    valor: numeroIpc(preco, 'O valor do componente'),
+    ingredientes: Array.from(arrayIpc(ingredientes, 'A receita do componente'), (entrada) => {
+      const dados = registroIpc(entrada)
+      return {
+        itemId: idIpc(dados.itemId, 'Ingrediente'),
+        quantidade: numeroPositivoIpc(dados.quantidade, 'A quantidade do ingrediente'),
+        unidade: unidadeIpc(dados.unidade)
+      }
+    })
   }
 }

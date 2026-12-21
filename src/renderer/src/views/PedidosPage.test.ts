@@ -71,3 +71,57 @@ it('preserva o nome legado do atendente quando o pedido migrado não identifica 
   renderToStaticMarkup(createElement(PedidosPage))
   expect(vi.mocked(Pedidos).mock.lastCall![0].pedidos![0].usuarioNome).toBe('Ana')
 })
+
+it('mantém o ID, porções e preço do adicional composto ao criar e editar pelo mapeador da tela', async () => {
+  const salvo = { ...pedido, status: 'aberto' as const }
+  const criarPedido = vi.fn().mockResolvedValue(salvo)
+  const atualizarPedido = vi.fn().mockResolvedValue(salvo)
+  vi.stubGlobal('window', { api: { criarPedido, atualizarPedido } })
+  renderToStaticMarkup(createElement(PedidosPage))
+  const props = vi.mocked(Pedidos).mock.lastCall![0]
+  const adicional = {
+    tipo: 'componente' as const,
+    componenteCadastradoId: 42,
+    descricao: 'Baião',
+    quantidade: 2,
+    valor: 7
+  }
+  const itens = [
+    {
+      id: 'local',
+      pratoId: 1,
+      tipo: 'prato' as const,
+      nome: 'Executivo',
+      quantidade: 3,
+      precoUnitario: 34,
+      subtotal: 102,
+      adicionais: [adicional]
+    }
+  ]
+  await props.onCadastrarPedido({ mesa: 2, itens })
+  await props.onAtualizarPedido({
+    id: 1,
+    mesa: 2,
+    status: 'aberto',
+    criadoEm: String(pedido.criadoEm),
+    total: 102,
+    itens
+  })
+  const entrada = [
+    {
+      pratoId: 1,
+      quantidade: 3,
+      adicionais: [
+        {
+          tipo: 'componente',
+          componenteCadastradoId: 42,
+          descricao: 'Baião',
+          quantidade: 2,
+          precoAdicional: 7
+        }
+      ]
+    }
+  ]
+  expect(criarPedido).toHaveBeenCalledExactlyOnceWith(2, entrada, 7)
+  expect(atualizarPedido).toHaveBeenCalledExactlyOnceWith(1, entrada)
+})

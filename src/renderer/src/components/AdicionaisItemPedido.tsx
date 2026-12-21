@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { validarCasasDecimaisQtd } from '../../../models/Unidade'
 import type { AdicionalItemPedido } from '../../../models/Pedido'
 import type { ComponenteCadastradoData } from '../../../preload/index.d'
 
@@ -14,9 +15,13 @@ const formatarMoeda = (valor: number): string =>
 
 function rotuloAdicional(adicional: AdicionalItemPedido): string {
   if (adicional.tipo === 'estoque') {
-    const qtd = adicional.unidade ? `${adicional.quantidade} ${adicional.unidade}` : `${adicional.quantidade}`
+    const qtd = adicional.unidade
+      ? `${adicional.quantidade} ${adicional.unidade}`
+      : `${adicional.quantidade}`
     return `+ ${adicional.descricao} (${qtd} · ${formatarMoeda(adicional.valor)})`
   }
+  if (adicional.tipo === 'componente')
+    return `+ ${adicional.descricao} (${adicional.quantidade} porção · ${formatarMoeda(adicional.valor)})`
   if (adicional.tipo === 'livre') {
     return `+ ${adicional.descricao} (${formatarMoeda(adicional.valor)})`
   }
@@ -30,8 +35,11 @@ export default function AdicionaisItemPedido({
   onAlterar
 }: Props): React.JSX.Element | null {
   const [aberto, setAberto] = useState(false)
-  const [componentesCadastrados, setComponentesCadastrados] = useState<ComponenteCadastradoData[]>([])
+  const [componentesCadastrados, setComponentesCadastrados] = useState<ComponenteCadastradoData[]>(
+    []
+  )
   const [componenteSelecionadoId, setComponenteSelecionadoId] = useState('')
+  const [quantidade, setQuantidade] = useState('1')
   const [descricao, setDescricao] = useState('')
   const [valor, setValor] = useState('')
   const [erro, setErro] = useState('')
@@ -73,14 +81,27 @@ export default function AdicionaisItemPedido({
         throw new Error('Informe um preço adicional válido (>= 0).')
       }
 
-      const novo: AdicionalItemPedido = {
-        tipo: 'livre',
-        descricao: desc,
-        quantidade: 1,
-        valor: Math.round(preco * 100) / 100
-      }
+      const porcoes = Number(quantidade)
+      if (componenteSelecionadoId && (!Number.isFinite(porcoes) || porcoes <= 0))
+        throw new Error('Informe uma quantidade de porções positiva.')
+      if (componenteSelecionadoId) validarCasasDecimaisQtd(porcoes)
+      const novo: AdicionalItemPedido = componenteSelecionadoId
+        ? {
+            tipo: 'componente',
+            componenteCadastradoId: Number(componenteSelecionadoId),
+            descricao: desc,
+            quantidade: porcoes,
+            valor: Math.round(preco * 100) / 100
+          }
+        : {
+            tipo: 'livre',
+            descricao: desc,
+            quantidade: 1,
+            valor: Math.round(preco * 100) / 100
+          }
 
       onAlterar([...adicionais, novo])
+      setQuantidade('1')
       setDescricao('')
       setValor('')
       setComponenteSelecionadoId('')
@@ -146,7 +167,13 @@ export default function AdicionaisItemPedido({
                     onChange={(event) => {
                       const selecionadoId = event.target.value
                       setComponenteSelecionadoId(selecionadoId)
-                      const comp = componentesCadastrados.find((c) => String(c.id) === selecionadoId)
+                      const comp = componentesCadastrados.find(
+                        (c) => String(c.id) === selecionadoId
+                      )
+                      if (!comp) {
+                        setDescricao('')
+                        setValor('')
+                      }
                       if (comp) {
                         setDescricao(comp.nome)
                         setValor(String(comp.valor))
@@ -157,8 +184,11 @@ export default function AdicionaisItemPedido({
                   >
                     <option value="">Selecionar componente cadastrado (opcional)</option>
                     {componentesCadastrados.map((comp) => (
-                      <option key={comp.id} value={comp.id}>
-                        {comp.nome} — {formatarMoeda(comp.valor)}
+                      <option key={comp.id} value={comp.id} disabled={!comp.receitaConfigurada}>
+                        {comp.nome} —{' '}
+                        {comp.receitaConfigurada
+                          ? formatarMoeda(comp.valor)
+                          : 'configure a receita'}
                       </option>
                     ))}
                   </select>
@@ -170,7 +200,6 @@ export default function AdicionaisItemPedido({
                     value={descricao}
                     onChange={(event) => {
                       setDescricao(event.target.value)
-                      setComponenteSelecionadoId('')
                     }}
                     placeholder="Ex.: Molho especial, Borda recheada"
                     className="rounded border border-gray-300 bg-white px-2 py-1 text-[11px] text-gray-800"
@@ -189,6 +218,20 @@ export default function AdicionaisItemPedido({
 
               {erro && <p className="mt-1 text-[10px] text-red-600">{erro}</p>}
 
+              {componenteSelecionadoId && (
+                <label className="block text-gray-700">
+                  Porções do componente
+                  <input
+                    aria-label="Porções do componente"
+                    type="number"
+                    min="0.001"
+                    step="0.001"
+                    value={quantidade}
+                    onChange={(e) => setQuantidade(e.target.value)}
+                    className="w-full rounded border border-gray-300 p-1 text-gray-800"
+                  />
+                </label>
+              )}
               <div className="mt-2 flex justify-end gap-1.5">
                 <button
                   type="button"

@@ -7,9 +7,16 @@ import {
   type UnidadeEstoque
 } from './Unidade'
 
-export type TipoAdicionalPedido = 'estoque' | 'livre' | 'desconto'
+export type TipoAdicionalPedido = 'estoque' | 'livre' | 'desconto' | 'componente'
 
 export type AdicionalItemPedidoEntrada =
+  | {
+      tipo: 'componente'
+      componenteCadastradoId: number
+      quantidade: number
+      precoAdicional: number
+      descricao?: string
+    }
   | {
       tipo: 'estoque'
       itemId: number
@@ -33,6 +40,7 @@ export interface AdicionalItemPedido {
   id?: number
   tipo: TipoAdicionalPedido
   itemId?: number
+  componenteCadastradoId?: number
   descricao: string
   quantidade: number
   unidade?: string
@@ -120,6 +128,26 @@ export function normalizarAdicionaisEntrada(
       throw new Error('Adicional do item inválido.')
     }
 
+    if (adicional.tipo === 'componente') {
+      if (
+        !Number.isSafeInteger(adicional.componenteCadastradoId) ||
+        adicional.componenteCadastradoId <= 0
+      )
+        throw new Error('Componente inválido no adicional.')
+      if (!Number.isFinite(adicional.quantidade) || adicional.quantidade <= 0)
+        throw new Error('A quantidade do adicional deve ser maior que zero.')
+      validarCasasDecimaisQtd(adicional.quantidade)
+      if (!Number.isFinite(adicional.precoAdicional) || adicional.precoAdicional < 0)
+        throw new Error('O preço do adicional deve ser finito e maior ou igual a zero.')
+      return {
+        tipo: 'componente',
+        componenteCadastradoId: adicional.componenteCadastradoId,
+        quantidade: adicional.quantidade,
+        precoAdicional: arredondarMoedaPedido(adicional.precoAdicional),
+        ...(adicional.descricao ? { descricao: adicional.descricao.trim() } : {})
+      }
+    }
+
     if (adicional.tipo === 'estoque') {
       if (!Number.isSafeInteger(adicional.itemId) || adicional.itemId <= 0) {
         throw new Error('Item do estoque inválido no adicional.')
@@ -198,6 +226,16 @@ export function chaveAdicionaisItem(
   if (!adicionais || adicionais.length === 0) return ''
   return JSON.stringify(
     adicionais.map((adicional) => {
+      if (adicional.tipo === 'componente') {
+        const valor = 'precoAdicional' in adicional ? adicional.precoAdicional : adicional.valor
+        return [
+          'componente',
+          adicional.componenteCadastradoId,
+          adicional.quantidade,
+          valor,
+          adicional.descricao ?? null
+        ]
+      }
       if (adicional.tipo === 'estoque') {
         const valor = 'precoAdicional' in adicional ? adicional.precoAdicional : adicional.valor
         return ['estoque', adicional.itemId, adicional.quantidade, adicional.unidade ?? null, valor, adicional.descricao ?? null]

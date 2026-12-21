@@ -39,6 +39,7 @@ function paraPrato(p: PratoData): Prato {
     componentes: p.componentes.map((c) => ({
       id: String(c.id),
       itemId: c.itemId,
+      componenteCadastradoId: c.componenteCadastradoId,
       nome: c.nome,
       quantidade: c.quantidade,
       unidade: paraUnidade(c.unidade),
@@ -56,6 +57,7 @@ function paraEntrada(prato: Prato): NovoPratoInput {
     preco: prato.preco,
     componentes: prato.componentes.map((c) => ({
       itemId: c.itemId,
+      componenteCadastradoId: c.componenteCadastradoId,
       nome: c.nome,
       quantidade: c.quantidade,
       unidade: c.unidade,
@@ -134,6 +136,16 @@ export default function CardapioPage(): React.JSX.Element {
     }
   }
 
+  const atualizarComponente = async (
+    id: number | string,
+    dados: DadosNovoComponente
+  ): Promise<boolean> => {
+    await window.api.atualizarComponenteCardapio(Number(id), dados)
+    await recarregarComponentes()
+    await recarregar()
+    return true
+  }
+
   const removerComponente = async (id: number | string): Promise<boolean> => {
     setErroOperacao(null)
     try {
@@ -182,6 +194,7 @@ export default function CardapioPage(): React.JSX.Element {
           onAtualizarPrato={atualizar}
           onExcluirPrato={excluir}
           onCadastrarComponente={cadastrarComponente}
+          onAtualizarComponente={atualizarComponente}
           onRemoverComponente={removerComponente}
         />
       )}

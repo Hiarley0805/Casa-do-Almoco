@@ -1,3 +1,4 @@
+import { resolverReceitaComponente } from '../receitaComponente'
 import { UNIDADES_PERMITIDAS, normalizarNomeCardapio } from '../../Prato'
 import type { ComponentePratoInput, PratoPersistir } from '../../Prato'
 import { unidadeEstoqueValida, validarCasasDecimaisQtd, validarPrecisaoQtd } from '../../Unidade'
@@ -27,7 +28,14 @@ export class ValidadorDeComponente implements IValidador<ComponentePratoInput, C
       throw new Error(`O ingrediente "${nomeComp}" não foi encontrado no estoque.`)
     }
 
-    const precoComp = c.itemId === undefined ? c.preco : undefined
+    if (c.componenteCadastradoId !== undefined) {
+      if (c.itemId !== undefined)
+        throw new Error('Selecione um ingrediente ou um componente, não ambos.')
+      if (c.unidade !== 'unid.') throw new Error('Informe o componente em porções (unid.).')
+      resolverReceitaComponente(c.componenteCadastradoId, c.quantidade)
+    }
+    const precoComp =
+      c.itemId === undefined && c.componenteCadastradoId === undefined ? c.preco : undefined
     if (
       precoComp !== undefined &&
       (typeof precoComp !== 'number' || !Number.isFinite(precoComp) || precoComp < 0)
@@ -37,6 +45,7 @@ export class ValidadorDeComponente implements IValidador<ComponentePratoInput, C
 
     return {
       itemId: c.itemId,
+      componenteCadastradoId: c.componenteCadastradoId,
       nome: nomeComp,
       nomeNormalizado: normalizarNomeCardapio(nomeComp),
       quantidade: c.quantidade,

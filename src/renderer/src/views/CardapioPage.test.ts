@@ -22,7 +22,7 @@ it('encaminha o custo explícito do componente e preserva a ausência de custo n
     preco: 30,
     criadoPor: 'Ana',
     componentes: [
-      { nome: 'Feijão', quantidade: 200, unidade: 'g', preco: 15.50 },
+      { nome: 'Feijão', quantidade: 200, unidade: 'g', preco: 15.5, componenteCadastradoId: 12 },
       { nome: 'Arroz', quantidade: 100, unidade: 'g' }
     ]
   }
@@ -49,7 +49,7 @@ it('encaminha o custo explícito do componente e preserva a ausência de custo n
     nome: 'Feijoada',
     preco: 30,
     componentes: [
-      { nome: 'Feijão', quantidade: 200, unidade: 'g', preco: 15.50 },
+        { nome: 'Feijão', quantidade: 200, unidade: 'g', preco: 15.5, componenteCadastradoId: 12 },
       { nome: 'Arroz', quantidade: 100, unidade: 'g', preco: undefined }
     ]
   }, 7)
@@ -60,19 +60,49 @@ it('encaminha cadastro e remoção de componente do cardápio via IPC', async ()
     id: 10,
     nome: 'Bacon Extra',
     valor: 6.5,
-    criadoEm: '2026-01-01T00:00:00.000Z'
+    criadoEm: '2026-01-01T00:00:00.000Z',
+    ingredientes: [{ itemId: 1, nome: 'Bacon', quantidade: 100, unidade: 'g' }],
+    receitaConfigurada: true,
+    custo: 4
   })
+  const atualizarComponenteCardapio = vi
+    .fn<CustomApi['atualizarComponenteCardapio']>()
+    .mockImplementation(async (_id, dados) => ({
+      ...dados,
+      id: 10,
+      ingredientes: [],
+      receitaConfigurada: true,
+      custo: 4,
+      criadoEm: ''
+    }))
   const removerComponenteCardapio = vi.fn<CustomApi['removerComponenteCardapio']>().mockResolvedValue(true)
-  vi.stubGlobal('window', { api: { criarComponenteCardapio, removerComponenteCardapio } })
+  vi.stubGlobal('window', {
+    api: { criarComponenteCardapio, atualizarComponenteCardapio, removerComponenteCardapio }
+  })
 
   renderToStaticMarkup(createElement(CardapioPage))
   const props = vi.mocked(Cardapio).mock.lastCall?.[0]
   expect(props?.onCadastrarComponente).toBeTypeOf('function')
   expect(props?.onRemoverComponente).toBeTypeOf('function')
 
-  await props?.onCadastrarComponente?.({ nome: 'Bacon Extra', valor: 6.5 })
-  expect(criarComponenteCardapio).toHaveBeenCalledExactlyOnceWith({ nome: 'Bacon Extra', valor: 6.5 })
+  await props?.onCadastrarComponente?.({
+    nome: 'Bacon Extra',
+    valor: 6.5,
+    ingredientes: [{ itemId: 1, quantidade: 100, unidade: 'g' }]
+  })
+  expect(criarComponenteCardapio).toHaveBeenCalledExactlyOnceWith({
+    nome: 'Bacon Extra',
+    valor: 6.5,
+    ingredientes: [{ itemId: 1, quantidade: 100, unidade: 'g' }]
+  })
 
+  const novosDados = {
+    nome: 'Bacon Extra',
+    valor: 6.5,
+    ingredientes: [{ itemId: 1, quantidade: 200, unidade: 'g' }]
+  }
+  await props?.onAtualizarComponente?.(10, novosDados)
+  expect(atualizarComponenteCardapio).toHaveBeenCalledExactlyOnceWith(10, novosDados)
   await props?.onRemoverComponente?.(10)
   expect(removerComponenteCardapio).toHaveBeenCalledExactlyOnceWith(10)
 })
@@ -88,6 +118,9 @@ it('renderiza o modal de cadastro de componentes com campos de nome e valor', ()
   expect(html).toContain('Cadastrar componente do prato')
   expect(html).toContain('id="cadastro-componente-nome"')
   expect(html).toContain('id="cadastro-componente-valor"')
+  expect(html).toContain('Ingredientes por porção')
+  expect(html).toContain('Adicionar ingrediente')
+  expect(html).toContain('Custo por porção')
 })
 
 it('renderiza o cadastro de prato com nome, preço e opção de adicionar componentes', () => {

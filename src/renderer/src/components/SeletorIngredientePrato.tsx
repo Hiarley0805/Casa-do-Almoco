@@ -1,4 +1,3 @@
-import { normalizarNomeCardapio } from '../../../models/Prato'
 import type { ItemData } from '../../../preload/index.d'
 import type { ComponenteFormulario } from '../utils/componentesPrato'
 import type { ComponenteCadastrado } from '../views/Cardapio'
@@ -25,13 +24,8 @@ export default function SeletorIngredientePrato({
 }: Props): React.JSX.Element {
   const selecionadoEstoque = insumos.find((insumo) => insumo.id === componente.itemId)
   const selecionadoCadastrado =
-    componente.itemId === undefined
-      ? componentesCadastrados.find((c) =>
-          componente.componenteCadastradoId !== undefined
-            ? String(c.id) === String(componente.componenteCadastradoId)
-            : componente.nome.trim() !== '' &&
-              normalizarNomeCardapio(c.nome) === normalizarNomeCardapio(componente.nome)
-        )
+    componente.componenteCadastradoId !== undefined
+      ? componentesCadastrados.find((c) => Number(c.id) === componente.componenteCadastradoId)
       : undefined
 
   const valorAtual =
@@ -102,8 +96,15 @@ export default function SeletorIngredientePrato({
         {componentesCadastrados.length > 0 && (
           <optgroup label="Componentes cadastrados">
             {componentesCadastrados.map((comp) => (
-              <option key={`comp-${comp.id}`} value={`comp:${comp.id}`}>
-                {comp.nome} — {formatarMoeda(comp.valor)}
+              <option
+                key={`comp-${comp.id}`}
+                value={`comp:${comp.id}`}
+                disabled={comp.receitaConfigurada === false}
+              >
+                {comp.nome} —{' '}
+                {comp.receitaConfigurada === false
+                  ? 'configure a receita'
+                  : formatarMoeda(comp.custo ?? comp.valor)}
               </option>
             ))}
           </optgroup>

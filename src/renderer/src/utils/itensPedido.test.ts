@@ -102,3 +102,32 @@ describe('decorators de adicionais no formulário de pedido', () => {
     expect(listaSomada[1].quantidade).toBe('2')
   })
 })
+
+it('calcula a prévia do componente adicional por porção, mantém seu vínculo e aplica desconto uma única vez', () => {
+  const item: ItemFormulario = {
+    identificador: '1',
+    pratoId: 1,
+    tipo: 'prato',
+    nome: 'Executivo',
+    quantidade: '2',
+    precoUnitario: 30
+  }
+  const adicional = {
+    tipo: 'componente' as const,
+    componenteCadastradoId: 42,
+    descricao: 'Baião',
+    quantidade: 2,
+    valor: 7
+  }
+  const decorado = aplicarAdicionaisNoItemFormulario(item, [
+    adicional,
+    { tipo: 'desconto', descricao: 'Fidelidade', quantidade: 1, valor: 10 }
+  ])
+  expect(decorado.precoUnitario).toBe(39.6)
+  expect(decorado.adicionais?.[0]).toEqual(adicional)
+  expect(incluirItemFormulario([decorado], { ...decorado, identificador: '2' })).toHaveLength(1)
+  const outro = aplicarAdicionaisNoItemFormulario(item, [
+    { ...adicional, componenteCadastradoId: 43 }
+  ])
+  expect(incluirItemFormulario([decorado], outro)).toHaveLength(2)
+})

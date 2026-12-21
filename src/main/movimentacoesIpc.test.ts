@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ipcRenderer } from 'electron'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CustomApi } from '../preload/index.d'
+import type {
+  CustomApi,
+  ItemData,
+  ComponenteCadastradoData,
+  NovoPratoInput,
+  PratoData
+} from '../preload/index.d'
 import { getDatabase, initDatabase } from './database'
 import { ControladorDeItem } from '../controllers/itemControllers/ControladorDeItem'
 
@@ -417,10 +423,534 @@ describe('Compatibilidade de autoria e valores pelo IPC', () => {
   })
 })
 
+describe('Componentes compostos — contrato real do preload até SQLite', () => {
+  async function preparar(): Promise<{
+    arroz: ItemData
+    feijao: ItemData
+    ingredientes: { itemId: number; quantidade: number; unidade: string }[]
+    baiao: ComponenteCadastradoData
+    dadosPrato: NovoPratoInput
+    prato: PratoData
+  }> {
+    const arroz = await api().criarItem({
+      nome: 'Arroz',
+      categoria: 'Alimentos',
+      unidade: 'kg',
+      preco: 20,
+      qtdAtual: 5,
+      qtdMinima: 4
+    })
+    const feijao = await api().criarItem({
+      nome: 'Feijão',
+      categoria: 'Alimentos',
+      unidade: 'kg',
+      preco: 10,
+      qtdAtual: 5,
+      qtdMinima: 4.5
+    })
+    const ingredientes = [
+      { itemId: arroz.id, quantidade: 200, unidade: 'g' },
+      { itemId: feijao.id, quantidade: 100, unidade: 'g' }
+    ]
+    const baiao = await api().criarComponenteCardapio({ nome: 'Baião', valor: 7, ingredientes })
+    const dadosPrato = {
+      nome: 'Executivo com Baião',
+      preco: 20,
+      componentes: [
+        { componenteCadastradoId: baiao.id, nome: baiao.nome, quantidade: 2, unidade: 'unid.' }
+      ]
+    }
+    const prato = await api().criarPrato(dadosPrato, 1)
+    return { arroz, feijao, ingredientes, baiao, dadosPrato, prato }
+  }
 
-describe('Histórico obrigatório no fechamento via IPC', () => {
+  it('cadastra um ingrediente, amplia para dois e preserva receita, ID e preço do adicional separados do custo', async () => {
+    const item = await novoItem()
+    const simples = await api().criarComponenteCardapio({
+      nome: 'Porção',
+      valor: 9,
+      ingredientes: [{ itemId: item.id, quantidade: 200, unidade: 'g' }]
+    })
+    expect(simples).toMatchObject({
+      valor: 9,
+      custo: 2,
+      receitaConfigurada: true,
+      ingredientes: [{ itemId: item.id, quantidade: 200, unidade: 'g' }]
+    })
+    const segundo = await api().criarItem({
+      nome: 'Outro',
+      categoria: 'Alimentos',
+      unidade: 'L',
+      preco: 4,
+      qtdAtual: 2,
+      qtdMinima: 0.1
+    })
+    const editado = await api().atualizarComponenteCardapio(simples.id, {
+      nome: 'Porção',
+      valor: 9,
+      ingredientes: [
+        ...simples.ingredientes,
+        { itemId: segundo.id, quantidade: 500, unidade: 'ml' }
+      ]
+    })
+    expect(editado).toMatchObject({
+      id: simples.id,
+      valor: 9,
+      custo: 4,
+      ingredientes: [{ itemId: item.id }, { itemId: segundo.id }]
+    })
+    expect(await api().listarComponentesCardapio()).toEqual([editado])
+    expect(getDatabase().pragma('foreign_key_check')).toEqual([])
+  })
+
+  it.each([
+    { nome: 'vazia', ingredientes: [], erro: 'lista não vazia' },
+    {
+      nome: 'inexistente',
+      ingredientes: [{ itemId: 9999, quantidade: 1, unidade: 'kg' }],
+      erro: 'não encontrado'
+    },
+    {
+      nome: 'zero',
+      ingredientes: [{ itemId: 1, quantidade: 0, unidade: 'kg' }],
+      erro: 'maior que zero'
+    },
+    {
+      nome: 'negativa',
+      ingredientes: [{ itemId: 1, quantidade: -1, unidade: 'kg' }],
+      erro: 'maior que zero'
+    },
+    { nome: 'NaN', ingredientes: [{ itemId: 1, quantidade: NaN, unidade: 'kg' }], erro: 'finito' },
+    {
+      nome: 'infinita',
+      ingredientes: [{ itemId: 1, quantidade: Infinity, unidade: 'kg' }],
+      erro: 'finito'
+    },
+    {
+      nome: 'incompatível',
+      ingredientes: [{ itemId: 1, quantidade: 1, unidade: 'L' }],
+      erro: 'incompatível'
+    },
+    {
+      nome: 'inválida',
+      ingredientes: [{ itemId: 1, quantidade: 1, unidade: 'balde' }],
+      erro: 'unidade'
+    },
+    {
+      nome: 'precisão',
+      ingredientes: [{ itemId: 1, quantidade: 0.0001, unidade: 'kg' }],
+      erro: 'três casas'
+    },
+    {
+      nome: 'duplicada',
+      ingredientes: [
+        { itemId: 1, quantidade: 1, unidade: 'kg' },
+        { itemId: 1, quantidade: 100, unidade: 'g' }
+      ],
+      erro: 'Ajuste a quantidade'
+    }
+  ])(
+    'recusa receita $nome sem persistir cabeçalho ou ingredientes',
+    async ({ ingredientes, erro }) => {
+      const item = await novoItem()
+      const entrada = ingredientes.map((i) => ({
+        ...i,
+        itemId: i.itemId === 1 ? item.id : i.itemId
+      }))
+      await expect(
+        api().criarComponenteCardapio({ nome: 'Receita inválida', valor: 3, ingredientes: entrada })
+      ).rejects.toThrow(erro)
+      expect(await api().listarComponentesCardapio()).toEqual([])
+      expect(getDatabase().prepare('SELECT * FROM cardapio_componente_ingredientes').all()).toEqual(
+        []
+      )
+    }
+  )
+
+  it('reutiliza a receita em dois pratos e preserva seu ID após editar e consultar', async () => {
+    const { baiao, prato, dadosPrato } = await preparar()
+    const outro = await api().criarPrato({ ...dadosPrato, nome: 'Outro prato' }, 1)
+    const editado = await api().atualizarPrato(
+      prato.id,
+      { ...dadosPrato, componentes: [{ ...dadosPrato.componentes[0], quantidade: 3 }] },
+      2
+    )
+    expect(editado.componentes[0]).toMatchObject({
+      componenteCadastradoId: baiao.id,
+      quantidade: 3,
+      preco: 5
+    })
+    const pratos = await api().listarPratos()
+    expect(pratos.find((p) => p.id === prato.id)).toEqual(editado)
+    expect(pratos.find((p) => p.id === outro.id)?.componentes[0].componenteCadastradoId).toBe(
+      baiao.id
+    )
+    expect(
+      getDatabase()
+        .prepare('SELECT componente_cadastro_id FROM cardapio_componentes ORDER BY id')
+        .all()
+    ).toEqual([{ componente_cadastro_id: baiao.id }, { componente_cadastro_id: baiao.id }])
+  })
+
+  it('calcula custo com conversão, ignora preço falso e desfaz edição de prato abaixo do custo', async () => {
+    const { prato, dadosPrato } = await preparar()
+    await expect(
+      api().criarPrato({ ...dadosPrato, nome: 'Barato', preco: 9.99 }, 1)
+    ).rejects.toThrow('custo total')
+    expect(
+      (await api().criarPrato({ ...dadosPrato, nome: 'Igual ao custo', preco: 10 }, 1)).preco
+    ).toBe(10)
+    await expect(
+      api().atualizarPrato(
+        prato.id,
+        {
+          ...dadosPrato,
+          preco: 10,
+          componentes: [{ ...dadosPrato.componentes[0], quantidade: 3, preco: 0 }]
+        },
+        2
+      )
+    ).rejects.toThrow('custo total')
+    expect((await api().listarPratos()).find((p) => p.id === prato.id)).toEqual(prato)
+  })
+
+  it('consome 1,2 kg e 0,6 kg para três pratos com duas porções, registra histórico, receita e alertas só após commit', async () => {
+    const { arroz, feijao, prato } = await preparar()
+    const antes = estadoPersistido()
+    const pedido = await api().criarPedido(40, [{ pratoId: prato.id, quantidade: 2 }], 1)
+    await api().atualizarPedido(pedido.id, [{ pratoId: prato.id, quantidade: 3 }])
+    expect(estadoPersistido()).toEqual(antes)
+    const emitir = vi.spyOn(ControladorDeItem, 'emitirNotificacao').mockImplementation(() => {
+      expect(getDatabase().inTransaction).toBe(false)
+      expect(
+        (
+          getDatabase().prepare('SELECT status FROM pedido WHERE id_pedido = ?').get(pedido.id) as {
+            status: string
+          }
+        ).status
+      ).toBe('fechado')
+      expect(
+        getDatabase()
+          .prepare("SELECT valor FROM financeiro WHERE pedido_id = ? AND tipo = 'receita'")
+          .get(pedido.id)
+      ).toEqual({ valor: 60 })
+    })
+    const fechado = await api().fecharPedido(pedido.id, 2)
+    expect(fechado.itensEmAlerta.map((i) => i.id).sort()).toEqual([arroz.id, feijao.id].sort())
+    expect(emitir).toHaveBeenCalledTimes(2)
+    expect((await api().buscarItemPorId(arroz.id))?.qtdAtual).toBe(3.8)
+    expect((await api().buscarItemPorId(feijao.id))?.qtdAtual).toBe(4.4)
+    const saidas = (await api().listarMovimentacoes()).filter((m) => m.tipo === 'SAIDA')
+    expect(saidas).toHaveLength(2)
+    expect(saidas).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          itemId: arroz.id,
+          quantidade: 1.2,
+          unidade: 'kg',
+          userId: 2,
+          responsavel: `Pedido #${pedido.id} (Beto)`,
+          dataHora: expect.any(String)
+        }),
+        expect.objectContaining({ itemId: feijao.id, quantidade: 0.6, unidade: 'kg', userId: 2 })
+      ])
+    )
+    const confirmado = estadoPersistido()
+    await expect(api().fecharPedido(pedido.id, 2)).rejects.toThrow('já foi fechado')
+    expect(estadoPersistido()).toEqual(confirmado)
+    expect(emitir).toHaveBeenCalledTimes(2)
+  })
+
+  it('persiste adicional de receita e consolida prato, ingrediente direto, avulso e adicionais físicos, mantendo livre e desconto', async () => {
+    const { arroz, feijao, baiao, dadosPrato } = await preparar()
+    const prato = await api().criarPrato(
+      {
+        ...dadosPrato,
+        nome: 'Misto',
+        preco: 30,
+        componentes: [
+          ...dadosPrato.componentes,
+          { itemId: arroz.id, nome: 'Arroz direto', quantidade: 100, unidade: 'g' }
+        ]
+      },
+      1
+    )
+    const itens = [
+      {
+        pratoId: prato.id,
+        quantidade: 2,
+        adicionais: [
+          {
+            tipo: 'componente' as const,
+            componenteCadastradoId: baiao.id,
+            quantidade: 2,
+            precoAdicional: 7
+          },
+          {
+            tipo: 'estoque' as const,
+            itemId: arroz.id,
+            quantidade: 50,
+            unidade: 'g' as const,
+            precoAdicional: 1
+          },
+          { tipo: 'livre' as const, descricao: 'Serviço', precoAdicional: 5 },
+          { tipo: 'desconto' as const, percentual: 10, descricao: 'Amigo' }
+        ]
+      },
+      { pratoId: null, itemId: arroz.id, nome: arroz.nome, quantidade: 0.1, precoUnitario: 20 }
+    ]
+    const pedido = await api().criarPedido(41, itens, 1)
+    // (30 + 2*7 + 1 + 5)*90%*2 + 0,1*20 = 92
+    expect(pedido.valor).toBe(92)
+    expect(pedido.itens[0].adicionais?.[0]).toMatchObject({
+      tipo: 'componente',
+      componenteCadastradoId: baiao.id,
+      quantidade: 2,
+      valor: 7
+    })
+    expect(await api().buscarPedidoPorId(pedido.id)).toEqual(pedido)
+    const atualizado = await api().atualizarPedido(pedido.id, itens)
+    expect(atualizado.valor).toBe(92)
+    expect(atualizado.itens[0].adicionais?.[0]).toMatchObject({
+      tipo: 'componente',
+      componenteCadastradoId: baiao.id,
+      quantidade: 2,
+      valor: 7
+    })
+    await api().fecharPedido(pedido.id, 2)
+    expect((await api().buscarItemPorId(arroz.id))?.qtdAtual).toBe(3)
+    expect((await api().buscarItemPorId(feijao.id))?.qtdAtual).toBe(4.2)
+    expect((await api().listarMovimentacoes()).filter((m) => m.tipo === 'SAIDA')).toHaveLength(2)
+    expect(await api().listarMovimentacoesFinanceiras()).toEqual([
+      expect.objectContaining({ tipo: 'RECEITA', valor: 92 })
+    ])
+    expect((await api().buscarPedidoPorId(pedido.id))?.itens).toEqual(atualizado.itens)
+  })
+
+  it('converte ml para L na receita e cobra uma vez o adicional que consome vários ingredientes', async () => {
+    const { arroz, baiao } = await preparar()
+    const leite = await api().criarItem({
+      nome: 'Leite',
+      categoria: 'Bebidas',
+      unidade: 'L',
+      preco: 10,
+      qtdAtual: 2,
+      qtdMinima: 0.1
+    })
+    const molho = await api().criarComponenteCardapio({
+      nome: 'Molho',
+      valor: 4,
+      ingredientes: [
+        { itemId: leite.id, quantidade: 250, unidade: 'ml' },
+        { itemId: arroz.id, quantidade: 10, unidade: 'g' }
+      ]
+    })
+    const pedido = await api().criarPedido(
+      42,
+      [
+        {
+          nome: 'Avulso sem estoque',
+          precoUnitario: 5,
+          quantidade: 2,
+          adicionais: [
+            {
+              tipo: 'componente',
+              componenteCadastradoId: molho.id,
+              quantidade: 2,
+              precoAdicional: 4
+            }
+          ]
+        }
+      ],
+      1
+    )
+    expect(pedido.valor).toBe(26)
+    await api().fecharPedido(pedido.id, 2)
+    expect((await api().buscarItemPorId(leite.id))?.qtdAtual).toBe(1)
+    expect((await api().buscarItemPorId(arroz.id))?.qtdAtual).toBe(4.96)
+    expect((await api().listarComponentesCardapio()).find((c) => c.id === baiao.id)?.valor).toBe(7)
+  })
+
+  it('recusa estoque insuficiente em um único ingrediente sem gravar nenhuma baixa', async () => {
+    const { prato, feijao } = await preparar()
+    getDatabase().prepare('UPDATE itens SET qtd_atual = 0.1 WHERE id = ?').run(feijao.id)
+    const pedido = await api().criarPedido(43, [{ pratoId: prato.id, quantidade: 3 }], 1)
+    const antes = estadoPersistido()
+    const emitir = vi.spyOn(ControladorDeItem, 'emitirNotificacao')
+    await expect(api().fecharPedido(pedido.id, 2)).rejects.toThrow('Estoque insuficiente')
+    expect(estadoPersistido()).toEqual(antes)
+    expect((await api().buscarPedidoPorId(pedido.id))?.status).toBe('aberto')
+    expect(emitir).not.toHaveBeenCalled()
+  })
+
+  it.each(['historico_item_estoque', 'financeiro'])(
+    'rollback de todos os ingredientes se %s falhar',
+    async (tabela) => {
+      const { prato } = await preparar()
+      const pedido = await api().criarPedido(44, [{ pratoId: prato.id, quantidade: 3 }], 1)
+      const antes = estadoPersistido()
+      const emitir = vi.spyOn(ControladorDeItem, 'emitirNotificacao')
+      getDatabase().exec(
+        `CREATE TEMP TRIGGER falha_receita BEFORE INSERT ON ${tabela} BEGIN SELECT RAISE(ABORT,'falha de receita'); END`
+      )
+      try {
+        await expect(api().fecharPedido(pedido.id, 2)).rejects.toThrow(
+          'Nenhuma alteração foi aplicada'
+        )
+        expect(estadoPersistido()).toEqual(antes)
+        expect((await api().buscarPedidoPorId(pedido.id))?.status).toBe('aberto')
+        expect(emitir).not.toHaveBeenCalled()
+      } finally {
+        getDatabase().exec('DROP TRIGGER falha_receita')
+      }
+    }
+  )
+
+  it('bloqueia exclusão e mudança incompatível de unidade de ingrediente usado, e exclusão de componente usado', async () => {
+    const { arroz, baiao, prato } = await preparar()
+    getDatabase().prepare('UPDATE itens SET qtd_atual = 0 WHERE id = ?').run(arroz.id)
+    await expect(api().removerItem(arroz.id)).rejects.toThrow('em uso')
+    await expect(api().atualizarUnidade(arroz.id, 'L')).rejects.toThrow('incompatíveis')
+    await expect(api().removerComponenteCardapio(baiao.id)).rejects.toThrow('em uso')
+    expect(await api().removerPrato(prato.id)).toBe(true)
+    const pedido = await api().criarPedido(
+      45,
+      [
+        {
+          nome: 'Avulso',
+          precoUnitario: 5,
+          quantidade: 1,
+          adicionais: [
+            {
+              tipo: 'componente',
+              componenteCadastradoId: baiao.id,
+              quantidade: 1,
+              precoAdicional: 7
+            }
+          ]
+        }
+      ],
+      1
+    )
+    await expect(api().removerComponenteCardapio(baiao.id)).rejects.toThrow('em uso')
+    expect((await api().buscarPedidoPorId(pedido.id))?.status).toBe('aberto')
+  })
+
+  it('preserva componente legado sem inventar receita e exige configuração antes de novos vínculos', async () => {
+    getDatabase().exec(
+      "INSERT INTO cardapio_componentes_cadastro (id,nome,nome_normalizado,valor) VALUES (99,'Legado','legado',6)"
+    )
+    const legado = (await api().listarComponentesCardapio())[0]
+    expect(legado).toMatchObject({ id: 99, valor: 6, ingredientes: [], receitaConfigurada: false })
+    await expect(
+      api().criarPrato(
+        {
+          nome: 'Com legado',
+          preco: 20,
+          componentes: [
+            { componenteCadastradoId: 99, nome: 'Legado', quantidade: 1, unidade: 'unid.' }
+          ]
+        },
+        1
+      )
+    ).rejects.toThrow('Configure os ingredientes')
+    await expect(
+      api().criarPedido(
+        46,
+        [
+          {
+            nome: 'Avulso',
+            precoUnitario: 5,
+            quantidade: 1,
+            adicionais: [
+              { tipo: 'componente', componenteCadastradoId: 99, quantidade: 1, precoAdicional: 6 }
+            ]
+          }
+        ],
+        1
+      )
+    ).rejects.toThrow('Configure os ingredientes')
+    const item = await novoItem()
+    expect(
+      (
+        await api().atualizarComponenteCardapio(99, {
+          nome: 'Legado',
+          valor: 6,
+          ingredientes: [{ itemId: item.id, quantidade: 200, unidade: 'g' }]
+        })
+      ).receitaConfigurada
+    ).toBe(true)
+  })
+
+  it('preserva custo fracionário por porção até somar e aceita igualdade sem arredondar cada ingrediente', async () => {
+    const arroz = await novoItem(0.51)
+    const c = await api().criarComponenteCardapio({
+      nome: 'Tempero',
+      valor: 7,
+      ingredientes: [{ itemId: arroz.id, quantidade: 10, unidade: 'g' }]
+    })
+    expect(c.custo).toBeCloseTo(0.0051)
+    const prato = await api().criarPrato(
+      {
+        nome: 'Pequeno',
+        preco: 0.01,
+        componentes: [
+          { componenteCadastradoId: c.id, nome: c.nome, quantidade: 2, unidade: 'unid.' }
+        ]
+      },
+      1
+    )
+    expect(prato.preco).toBe(0.01)
+  })
+
+  it('edição inválida da receita mantém nome, preço adicional e ingredientes já gravados', async () => {
+    const { baiao, ingredientes } = await preparar()
+    await expect(
+      api().atualizarComponenteCardapio(baiao.id, {
+        nome: 'Baião alterado',
+        valor: 20,
+        ingredientes: [ingredientes[0], ingredientes[0]]
+      })
+    ).rejects.toThrow('Ajuste a quantidade')
+    expect(await api().listarComponentesCardapio()).toEqual([baiao])
+  })
+
+  it('editar a receita e o preço do adicional não reescreve pedido fechado, histórico ou receita financeira', async () => {
+    const { prato, baiao, ingredientes } = await preparar()
+    const pedido = await api().criarPedido(
+      48,
+      [
+        {
+          pratoId: prato.id,
+          quantidade: 1,
+          adicionais: [
+            {
+              tipo: 'componente',
+              componenteCadastradoId: baiao.id,
+              quantidade: 1,
+              precoAdicional: 7
+            }
+          ]
+        }
+      ],
+      1
+    )
+    await api().fecharPedido(pedido.id, 2)
+    const fechado = await api().buscarPedidoPorId(pedido.id)
+    const antes = estadoPersistido()
+    await api().atualizarComponenteCardapio(baiao.id, {
+      nome: 'Baião atualizado',
+      valor: 99,
+      ingredientes: [{ ...ingredientes[0], quantidade: 400 }, ingredientes[1]]
+    })
+    expect(await api().buscarPedidoPorId(pedido.id)).toEqual(fechado)
+    expect(fechado?.valor).toBe(27)
+    expect(fechado?.itens[0].adicionais?.[0].valor).toBe(7)
+    expect(estadoPersistido()).toEqual(antes)
+  })
+
   it('ausência da tabela obrigatória de histórico impede fechar e preserva saldo, financeiro e pedido, sem alertas', async () => {
-    const { prato } = await pratoComEstoque()
+    const { prato } = await preparar()
     const pedido = await api().criarPedido(47, [{ pratoId: prato.id, quantidade: 3 }], 1)
     const db = getDatabase()
     const antes = estadoPersistido()

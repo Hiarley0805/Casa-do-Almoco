@@ -1,3 +1,4 @@
+import { resolverReceitaComponente } from '../../modelsCardapio/receitaComponente'
 import { ErroEstoque } from '../../Item'
 import { QueryCardapio } from '../../modelsCardapio/queryCardapio'
 import { QueryItem } from '../../queryItems/queryItem'
@@ -17,6 +18,15 @@ function validarAdicionais(
 ): AdicionalItemPedidoEntrada[] {
   const normalizados = normalizarAdicionaisEntrada(adicionais)
   return normalizados.map((adicional): AdicionalItemPedidoEntrada => {
+    if (adicional.tipo === 'componente') {
+      const receita = resolverReceitaComponente(
+        adicional.componenteCadastradoId,
+        adicional.quantidade
+      )
+      for (const consumo of receita.consumos)
+        quantidadeParaBaixa(consumo.quantidade * quantidadeItem, consumo)
+      return adicional
+    }
     if (adicional.tipo !== 'estoque') return adicional
 
     const insumo = QueryItem.buscarPorId(adicional.itemId)

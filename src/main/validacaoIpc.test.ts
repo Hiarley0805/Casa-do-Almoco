@@ -189,13 +189,16 @@ describe('dados de cardápio', () => {
   })
 
   it('valida nome e valor no cadastro de componente do cardápio', () => {
-    expect(componenteCardapioIpc({ nome: 'Bacon Extra', valor: 5.5 })).toEqual({
+    const ingredientes = [{ itemId: 1, quantidade: 100, unidade: 'g' }]
+    expect(componenteCardapioIpc({ ingredientes, nome: 'Bacon Extra', valor: 5.5 })).toEqual({
       nome: 'Bacon Extra',
-      valor: 5.5
+      valor: 5.5,
+      ingredientes
     })
-    expect(componenteCardapioIpc({ nome: 'Cortesia', valor: 0 })).toEqual({
+    expect(componenteCardapioIpc({ nome: 'Cortesia', valor: 0, ingredientes })).toEqual({
       nome: 'Cortesia',
-      valor: 0
+      valor: 0,
+      ingredientes
     })
     expect(() => componenteCardapioIpc({ nome: 123, valor: 5 })).toThrow('O nome do componente')
     expect(() => componenteCardapioIpc({ nome: 'Bacon', valor: -2 })).toThrow('O valor do componente')
