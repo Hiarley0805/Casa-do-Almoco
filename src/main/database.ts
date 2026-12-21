@@ -367,7 +367,11 @@ export function getDatabase(): Database.Database {
 export function initDatabase(): Database.Database {
   const db = getDatabase()
 
-  db.exec(`
+  // Triggers persistidos por versões antigas podem citar colunas ainda não migradas.
+  // A mesma transação restaura a proteção anterior se qualquer etapa falhar.
+  db.transaction(() => {
+    db.exec('DROP TRIGGER IF EXISTS bloquear_alteracao_pedido_fechado')
+    db.exec(`
     CREATE TABLE IF NOT EXISTS itens (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER REFERENCES user(id_user) ON DELETE SET NULL,
@@ -446,7 +450,15 @@ export function initDatabase(): Database.Database {
     ${criarTabelaFinanceiro}
 
     CREATE UNIQUE INDEX IF NOT EXISTS um_pedido_aberto_por_mesa ON pedido(mesa) WHERE status = 'aberto';
-    DROP TRIGGER IF EXISTS bloquear_alteracao_pedido_fechado;
+
+  `)
+    migrarSchemaItemPedido(db)
+    db.exec(criarTabelaItemPedidoAdicional)
+    migrarUnidadeEstoque(db)
+    atualizarSchemaCardapio(db)
+    migrarSchemaComplementar(db)
+
+    db.exec(`
     CREATE TRIGGER bloquear_alteracao_pedido_fechado
     BEFORE UPDATE ON pedido
     WHEN OLD.status = 'fechado'
@@ -462,12 +474,8 @@ export function initDatabase(): Database.Database {
     BEGIN
       SELECT RAISE(ABORT, 'Pedido fechado não pode ter valor ou dados alterados.');
     END;
-  `)
-  migrarSchemaItemPedido(db)
-  db.exec(criarTabelaItemPedidoAdicional)
-  migrarUnidadeEstoque(db)
-  atualizarSchemaCardapio(db)
-  migrarSchemaComplementar(db)
+    `)
+  }).immediate()
 
   /*
   const countRow = db.prepare('SELECT COUNT(*) as count FROM itens').get() as { count: number }
