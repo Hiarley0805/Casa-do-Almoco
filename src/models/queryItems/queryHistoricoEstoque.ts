@@ -65,7 +65,8 @@ function mapearRow(row: HistoricoEstoqueRow): MovimentacaoEstoqueModel {
 
 export const QueryHistoricoEstoque = {
   registrar(dados: NovaMovimentacaoEstoqueInput): void {
-    if (!tabelaExiste()) return
+    if (!tabelaExiste())
+      throw new Error('Não foi possível registrar a movimentação: tabela de histórico ausente.')
     const qtd = arredondarQtd(dados.quantidade)
     if (!Number.isFinite(qtd) || qtd <= 0) return
 

@@ -223,6 +223,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('cardapio:componentes-criar', (_, dados: unknown) =>
     ControladorDeCardapio.criarComponenteCadastrado(componenteCardapioIpc(dados))
   )
+  ipcMain.handle('cardapio:componentes-atualizar', (_, entrada: unknown) => {
+    const { id, dados } = registroIpc(entrada)
+    return ControladorDeCardapio.atualizarComponenteCadastrado(
+      idIpc(id),
+      componenteCardapioIpc(dados)
+    )
+  })
   ipcMain.handle('cardapio:componentes-remover', (_, id: unknown) =>
     ControladorDeCardapio.removerComponenteCadastrado(idIpc(id))
   )

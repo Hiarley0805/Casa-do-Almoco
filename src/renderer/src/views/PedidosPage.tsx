@@ -42,6 +42,16 @@ function paraAdicionaisDeEntrada(
 ): AdicionalItemPedidoEntrada[] {
   if (!adicionais || adicionais.length === 0) return []
   return adicionais.map((adicional): AdicionalItemPedidoEntrada => {
+    if (adicional.tipo === 'componente') {
+      if (!adicional.componenteCadastradoId) throw new Error('Adicional de componente sem vínculo.')
+      return {
+        tipo: 'componente',
+        componenteCadastradoId: adicional.componenteCadastradoId,
+        quantidade: adicional.quantidade,
+        precoAdicional: adicional.valor,
+        descricao: adicional.descricao
+      }
+    }
     if (adicional.tipo === 'estoque') {
       if (adicional.itemId === undefined) {
         throw new Error(`Adicional "${adicional.descricao}" precisa estar vinculado a um item do estoque.`)

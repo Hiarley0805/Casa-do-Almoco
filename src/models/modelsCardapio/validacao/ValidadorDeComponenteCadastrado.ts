@@ -1,3 +1,5 @@
+import { resolverIngredientes } from '../receitaComponente'
+import type { IngredienteComponenteInput } from '../../Prato'
 import { normalizarNomeCardapio } from '../../Prato'
 import type { NovoComponenteCadastradoInput } from '../../Prato'
 import type { IValidador } from './IValidador'
@@ -8,6 +10,7 @@ export interface ComponenteCadastradoPersistir {
   nome: string
   nomeNormalizado: string
   valor: number
+  ingredientes: IngredienteComponenteInput[]
 }
 
 export class ValidadorDeComponenteCadastrado
@@ -34,10 +37,16 @@ export class ValidadorDeComponenteCadastrado
       throw new Error('O valor do componente deve ter no máximo 2 casas decimais.')
     }
 
+    resolverIngredientes(dados.ingredientes)
     return {
       nome,
       nomeNormalizado: normalizarNomeCardapio(nome),
-      valor: arredondar2(dados.valor)
+      valor: arredondar2(dados.valor),
+      ingredientes: dados.ingredientes.map(({ itemId, quantidade, unidade }) => ({
+        itemId,
+        quantidade,
+        unidade
+      }))
     }
   }
 }

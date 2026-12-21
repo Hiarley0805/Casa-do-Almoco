@@ -81,6 +81,14 @@ export function aplicarAdicionaisNoItemFormulario(
         descricao: adicional.descricao
       }
     }
+    if (adicional.tipo === 'componente') {
+      return {
+        tipo: 'componente',
+        descricao: adicional.descricao,
+        precoAdicional: adicional.valor * adicional.quantidade,
+        consumos: []
+      }
+    }
     if (adicional.tipo === 'livre') {
       return {
         tipo: 'livre',

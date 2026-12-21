@@ -56,7 +56,13 @@ describe('componentes nos modais do Cardápio', () => {
   })
 
   it('exibe componentes cadastrados no seletor ao adicionar componente ao prato e valida o cadastro', () => {
-    const cadastrado = { id: 9, nome: 'Bacon Extra', valor: 6.5 }
+    const cadastrado = {
+      id: 9,
+      nome: 'Bacon Extra',
+      valor: 9,
+      custo: 6.5,
+      receitaConfigurada: true
+    }
     const html = renderToStaticMarkup(
       createElement(SeletorIngredientePrato, {
         componente: { nome: '', quantidade: '', unidade: 'unid.' },
@@ -75,7 +81,45 @@ describe('componentes nos modais do Cardápio', () => {
       cadastrado
     )
     expect(validarComponentes([selecionado], true)).toEqual([
-      { id: undefined, itemId: undefined, nome: 'Bacon Extra', quantidade: 1, unidade: 'unid.', preco: 6.5 }
+      {
+        id: undefined,
+        itemId: undefined,
+        componenteCadastradoId: 9,
+        nome: 'Bacon Extra',
+        quantidade: 1,
+        unidade: 'unid.',
+        preco: 6.5
+      }
     ])
   })
+})
+
+it('preserva ID do componente na edição e não infere vínculo pelo nome de um legado', () => {
+  const legado = { nome: 'Baião', quantidade: '2', unidade: 'unid.' as const, preco: 7 }
+  const cadastrado = { id: 42, nome: 'Baião', valor: 7, custo: 5, receitaConfigurada: true }
+  const html = renderToStaticMarkup(
+    createElement(SeletorIngredientePrato, {
+      componente: legado,
+      insumos: [],
+      componentesCadastrados: [cadastrado],
+      onSelecionar: () => undefined
+    })
+  )
+  expect(html).toContain('sem vínculo com o estoque')
+  expect(
+    validarComponentes([selecionarComponenteCadastrado(legado, cadastrado)], true)[0]
+  ).toMatchObject({ componenteCadastradoId: 42, quantidade: 2, preco: 5, unidade: 'unid.' })
+})
+
+it('mostra componente antigo como pendente e desabilitado, sem esconder o registro', () => {
+  const html = renderToStaticMarkup(
+    createElement(SeletorIngredientePrato, {
+      componente: { nome: '', quantidade: '', unidade: 'unid.' },
+      insumos: [],
+      componentesCadastrados: [{ id: 99, nome: 'Legado', valor: 7, receitaConfigurada: false }],
+      onSelecionar: () => undefined
+    })
+  )
+  expect(html).toContain('value="comp:99" disabled=""')
+  expect(html).toContain('configure a receita')
 })

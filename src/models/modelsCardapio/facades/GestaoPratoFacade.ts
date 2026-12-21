@@ -128,7 +128,28 @@ export class GestaoPratoFacadeImpl implements IGestaoPratoFacade {
       return this.cardapio.inserirComponenteCadastrado(
         componente.nome,
         componente.nomeNormalizado,
-        componente.valor
+        componente.valor,
+        componente.ingredientes
+      )
+    } catch (error) {
+      return this.traduzirErroUnico(error, MENSAGEM_COMPONENTE_DUPLICADO)
+    }
+  }
+
+  atualizarComponenteCadastrado(
+    id: number,
+    dados: NovoComponenteCadastradoInput
+  ): ComponenteCadastradoModel {
+    const componente = this.validadorDeComponenteCadastrado.validar(dados)
+    if (!this.cardapio.buscarComponenteCadastradoPorId(id))
+      throw new Error('Componente não encontrado.')
+    try {
+      return this.cardapio.atualizarComponenteCadastrado(
+        id,
+        componente.nome,
+        componente.nomeNormalizado,
+        componente.valor,
+        componente.ingredientes
       )
     } catch (error) {
       return this.traduzirErroUnico(error, MENSAGEM_COMPONENTE_DUPLICADO)

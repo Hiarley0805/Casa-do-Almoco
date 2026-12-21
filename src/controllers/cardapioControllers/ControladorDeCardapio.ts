@@ -38,6 +38,13 @@ export const ControladorDeCardapio = {
     return gestaoPrato.criarComponenteCadastrado(dados)
   },
 
+  atualizarComponenteCadastrado(
+    id: number,
+    dados: NovoComponenteCadastradoInput
+  ): ComponenteCadastradoModel {
+    return gestaoPrato.atualizarComponenteCadastrado(id, dados)
+  },
+
   removerComponenteCadastrado(id: number): boolean {
     return gestaoPrato.removerComponenteCadastrado(id)
   }

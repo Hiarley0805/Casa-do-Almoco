@@ -102,3 +102,27 @@ export class DescontoItemDecorator extends ItemVendavelDecorator {
     return Math.max(0, arredondarMoedaPedido(super.getPrecoUnitario() * fator))
   }
 }
+
+/** Um adicional pode consumir vários insumos sem repetir a cobrança por ingrediente. */
+export class AdicionalComponenteDecorator extends AdicionalLivreDecorator {
+  private readonly consumos: readonly ConsumoInsumo[]
+
+  constructor(
+    item: IItemVendavel,
+    descricao: string,
+    valor: number,
+    consumos: readonly ConsumoInsumo[]
+  ) {
+    super(item, descricao, valor)
+    for (const consumo of consumos) {
+      if (!Number.isFinite(consumo.quantidade) || consumo.quantidade <= 0) {
+        throw new Error('A quantidade do ingrediente adicional deve ser finita e maior que zero.')
+      }
+    }
+    this.consumos = consumos.map((c) => ({ ...c }))
+  }
+
+  override getConsumoEstoque(): ConsumoInsumo[] {
+    return [...super.getConsumoEstoque(), ...this.consumos.map((c) => ({ ...c }))]
+  }
+}

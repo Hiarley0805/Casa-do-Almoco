@@ -1,4 +1,5 @@
 import {
+  AdicionalComponenteDecorator,
   AdicionalEstoqueDecorator,
   AdicionalLivreDecorator,
   DescontoItemDecorator
@@ -6,6 +7,7 @@ import {
 import type { ConsumoInsumo, IItemVendavel } from './IItemVendavel'
 
 export type AdicionalResolvido =
+  | { tipo: 'componente'; descricao: string; precoAdicional: number; consumos: ConsumoInsumo[] }
   | {
       tipo: 'estoque'
       insumo: ConsumoInsumo
@@ -32,7 +34,14 @@ export function aplicarDecorators(
 ): IItemVendavel {
   let atual: IItemVendavel = base
   for (const adicional of adicionais) {
-    if (adicional.tipo === 'estoque') {
+    if (adicional.tipo === 'componente') {
+      atual = new AdicionalComponenteDecorator(
+        atual,
+        adicional.descricao,
+        adicional.precoAdicional,
+        adicional.consumos
+      )
+    } else if (adicional.tipo === 'estoque') {
       atual = new AdicionalEstoqueDecorator(
         atual,
         adicional.insumo,

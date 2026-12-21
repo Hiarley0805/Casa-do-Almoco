@@ -5,13 +5,15 @@ import DetalhesPratoModal from '../components/DetalhesPratoModal';
 import type { UnidadeComponente } from '../../../models/Prato';
 import type { ComponenteCadastradoData, ItemData } from '../../../preload/index.d';
 
-export type ComponenteCadastrado = Pick<ComponenteCadastradoData, 'nome' | 'valor'> & {
+export type ComponenteCadastrado = Pick<ComponenteCadastradoData, 'nome' | 'valor'> &
+  Partial<Pick<ComponenteCadastradoData, 'ingredientes' | 'custo' | 'receitaConfigurada'>> & {
   id: number | string;
 };
 
 export interface ComponentePrato {
   id?: string;
   itemId?: number;
+  componenteCadastradoId?: number
   nome: string;
   quantidade: number;
   unidade: UnidadeComponente;
@@ -46,6 +48,10 @@ interface Props {
   /** Persistência de cadastro de componente adicional do prato. */
   onCadastrarComponente?: (dados: DadosNovoComponente) => Promise<boolean | void>;
   /** Persistência de remoção de componente adicional do prato. */
+  onAtualizarComponente?: (
+    id: number | string,
+    dados: DadosNovoComponente
+  ) => Promise<boolean | void>
   onRemoverComponente?: (id: number | string) => Promise<boolean | void>;
 }
 
@@ -67,9 +73,11 @@ export default function Cardapio({
   onExcluirPrato,
   onCadastrarComponente,
   onRemoverComponente,
+  onAtualizarComponente
 }: Props) {
   const [pesquisa, setPesquisa] = useState('');
   const [cadastroAberto, setCadastroAberto] = useState(false);
+  const [componenteEmEdicao, setComponenteEmEdicao] = useState<ComponenteCadastrado | null>(null)
   const [cadastroComponenteAberto, setCadastroComponenteAberto] = useState(false);
   const [pratoSelecionado, setPratoSelecionado] = useState<Prato | null>(null);
   const pratoDetalhes = useMemo(() => pratoSelecionado && ({
@@ -255,7 +263,10 @@ export default function Cardapio({
 
               <button
                 type="button"
-                onClick={() => setCadastroComponenteAberto(true)}
+                onClick={() => {
+                  setComponenteEmEdicao(null)
+                  setCadastroComponenteAberto(true)
+                }}
                 className="flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#5b9e31] bg-white px-4 py-2 text-xs font-semibold text-[#4a8527] shadow-sm transition-colors hover:bg-green-50"
               >
                 <span className="text-sm font-normal">+</span> Cadastrar Componentes
@@ -340,7 +351,8 @@ export default function Cardapio({
                 Componentes do prato cadastrados
               </h2>
               <p className="mt-1 text-[11px] text-gray-400">
-                Componentes adicionais com nome e valor disponíveis para uso nos pedidos.
+                Receitas por porção e preço cobrado como adicional. Configure os componentes legados
+                antes de utilizá-los.
               </p>
             </div>
           </div>
@@ -363,11 +375,24 @@ export default function Cardapio({
                     >
                       <td className="px-6 font-semibold text-gray-800">
                         {componente.nome}
+                        {componente.receitaConfigurada === false && (
+                          <span className="block text-[10px] text-amber-700">Receita pendente</span>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-4 text-gray-600">
                         {moeda(componente.valor)}
                       </td>
                       <td className="whitespace-nowrap px-6 text-right">
+                        <button
+                          type="button"
+                          className="mr-3 text-xs font-semibold text-[#5b9e31]"
+                          onClick={() => {
+                            setComponenteEmEdicao(componente)
+                            setCadastroComponenteAberto(true)
+                          }}
+                        >
+                          {componente.receitaConfigurada === false ? 'Configurar' : 'Editar'}
+                        </button>
                         <button
                           type="button"
                           onClick={() => void removerComponente(componente.id)}
@@ -410,9 +435,16 @@ export default function Cardapio({
       />
 
       <CadastroComponenteModal
+        key={`${cadastroComponenteAberto}-${componenteEmEdicao?.id ?? 'novo'}`}
         isOpen={cadastroComponenteAberto}
         onClose={() => setCadastroComponenteAberto(false)}
-        onSave={cadastrarComponente}
+        insumos={insumos}
+        componente={componenteEmEdicao}
+        onSave={(dados) =>
+          componenteEmEdicao && onAtualizarComponente
+            ? onAtualizarComponente(componenteEmEdicao.id, dados)
+            : cadastrarComponente(dados)
+        }
       />
 
       <DetalhesPratoModal

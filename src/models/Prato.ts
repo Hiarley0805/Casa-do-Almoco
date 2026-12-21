@@ -23,6 +23,7 @@ export interface ComponentePratoModel {
   unidade: string
   preco: number
   itemId?: number
+  componenteCadastradoId?: number
 }
 
 export interface PratoModel {
@@ -40,6 +41,7 @@ export interface PratoModel {
 
 export interface ComponentePratoInput {
   itemId?: number
+  componenteCadastradoId?: number
   nome: string
   quantidade: number
   unidade: string
@@ -59,6 +61,7 @@ export interface PratoPersistir {
   preco: number
   componentes: Array<{
     itemId?: number
+    componenteCadastradoId?: number
     nome: string
     nomeNormalizado: string
     quantidade: number
@@ -77,9 +80,24 @@ export interface ComponenteCadastradoModel {
   nome: string
   valor: number
   criadoEm: string
+  ingredientes: IngredienteComponenteModel[]
+  receitaConfigurada: boolean
+  custo: number
 }
 
 export interface NovoComponenteCadastradoInput {
   nome: string
+  /** Preço cobrado quando usado como adicional; não é o custo da receita. */
   valor: number
+  ingredientes: IngredienteComponenteInput[]
+}
+
+export interface IngredienteComponenteInput {
+  itemId: number
+  quantidade: number
+  unidade: string
+}
+
+export interface IngredienteComponenteModel extends IngredienteComponenteInput {
+  nome: string
 }

@@ -1,5 +1,6 @@
 import type {
   AtorAuditoria,
+  IngredienteComponenteInput,
   ComponenteCadastradoModel,
   PratoModel,
   PratoPersistir
@@ -23,7 +24,15 @@ export interface ICardapioFacade {
   inserirComponenteCadastrado(
     nome: string,
     nomeNormalizado: string,
-    valor: number
+    valor: number,
+    ingredientes: IngredienteComponenteInput[]
+  ): ComponenteCadastradoModel
+  atualizarComponenteCadastrado(
+    id: number,
+    nome: string,
+    nomeNormalizado: string,
+    valor: number,
+    ingredientes: IngredienteComponenteInput[]
   ): ComponenteCadastradoModel
   removerComponenteCadastrado(id: number): boolean
 }

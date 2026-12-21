@@ -17,6 +17,11 @@ vi.mock('../../../main/database', async () => {
       atualizado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(nome, categoria)
     );
+    CREATE TABLE historico_item_estoque (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, item_estoque_id INTEGER, user_id INTEGER,
+      item_nome TEXT NOT NULL, tipo TEXT NOT NULL, quantidade REAL NOT NULL,
+      unidade TEXT NOT NULL, responsavel TEXT NOT NULL, data_hora DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
     CREATE TABLE cardapio_componentes (item_id INTEGER, nome TEXT NOT NULL, unidade TEXT NOT NULL);
     CREATE TABLE item_pedido (item_estoque_id INTEGER REFERENCES itens(id));
   `)

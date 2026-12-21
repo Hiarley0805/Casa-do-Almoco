@@ -1,5 +1,6 @@
 import type {
   AtorAuditoria,
+  IngredienteComponenteInput,
   ComponenteCadastradoModel,
   PratoModel,
   PratoPersistir
@@ -47,9 +48,26 @@ export class CardapioFacadeImpl implements ICardapioFacade {
   inserirComponenteCadastrado(
     nome: string,
     nomeNormalizado: string,
-    valor: number
+    valor: number,
+    ingredientes: IngredienteComponenteInput[]
   ): ComponenteCadastradoModel {
-    return QueryCardapio.inserirComponenteCadastrado(nome, nomeNormalizado, valor)
+    return QueryCardapio.inserirComponenteCadastrado(nome, nomeNormalizado, valor, ingredientes)
+  }
+
+  atualizarComponenteCadastrado(
+    id: number,
+    nome: string,
+    nomeNormalizado: string,
+    valor: number,
+    ingredientes: IngredienteComponenteInput[]
+  ): ComponenteCadastradoModel {
+    return QueryCardapio.atualizarComponenteCadastrado(
+      id,
+      nome,
+      nomeNormalizado,
+      valor,
+      ingredientes
+    )
   }
 
   removerComponenteCadastrado(id: number): boolean {

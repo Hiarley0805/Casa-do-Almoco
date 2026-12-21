@@ -19,5 +19,9 @@ export interface IGestaoPratoFacade {
 
   listarComponentesCadastrados(): ComponenteCadastradoModel[]
   criarComponenteCadastrado(dados: NovoComponenteCadastradoInput): ComponenteCadastradoModel
+  atualizarComponenteCadastrado(
+    id: number,
+    dados: NovoComponenteCadastradoInput
+  ): ComponenteCadastradoModel
   removerComponenteCadastrado(id: number): boolean
 }
